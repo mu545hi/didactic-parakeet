@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Laundry Cycle</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #1c1c1e;
+      color: #f2f2f7;
+      height: 100vh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      position: fixed;
+      width: 100%;
+    }
+
+    .screen { display: none; width: 100%; height: 100%; }
+    .center { flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; }
+    .center h1 { font-size: 28px; }
+    .center p { color: #8e8e93; font-size: 14px; max-width: 320px; line-height: 1.4; }
+
+    .btn {
+      padding: 14px 28px; border-radius: 14px; border: none;
+      background: #30b0c7; color: white; font-size: 17px; font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:active { opacity: 0.8; }
+    .btn.small { padding: 8px 14px; font-size: 14px; border-radius: 10px; }
+    .btn.grey { background: #3a3a3c; }
+    .btn.red { background: #ff453a; }
+
+    /* ── Main ── */
+    #main { flex-direction: column; }
+    #header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: calc(env(safe-area-inset-top) + 12px) 16px 10px;
+    }
+    #header h2 { font-size: 22px; }
+    #header .right { display: flex; gap: 8px; }
+    #header a { color: #8e8e93; font-size: 13px; text-decoration: none; }
+    #content { flex: 1; overflow-y: auto; padding: 0 12px 100px; -webkit-overflow-scrolling: touch; }
+
+    #attention { margin-bottom: 14px; }
+    #attention .title, .rot-title {
+      font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: #8e8e93; margin: 10px 4px 6px;
+    }
+    .att-row {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #2c2c2e; border-radius: 10px; padding: 9px 12px; margin-bottom: 6px;
+      font-size: 15px; cursor: pointer;
+    }
+    .att-row .hint { color: #ffd60a; font-size: 13px; font-weight: 600; }
+    .att-row .hint.wash { color: #ff453a; }
+
+    .rotation { margin-bottom: 18px; }
+    .stage {
+      display: flex; gap: 8px; align-items: stretch;
+      border-left: 3px solid #3a3a3c; margin: 0 0 6px 6px; padding-left: 10px;
+    }
+    .stage-label { width: 74px; flex-shrink: 0; padding-top: 8px; font-size: 13px; color: #aeaeb2; }
+    .stage-label .ceil { display: block; font-size: 11px; color: #636366; margin-top: 2px; }
+    .stage-items { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; min-height: 38px; align-content: flex-start; }
+    .stage-items .empty { color: #48484a; font-size: 13px; padding-top: 9px; }
+
+    .card {
+      background: #2c2c2e; border-radius: 10px; padding: 8px 10px;
+      min-width: 120px; flex: 1 1 120px; max-width: 100%; cursor: pointer;
+    }
+    .card:active { opacity: 0.7; }
+    .card .name { font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
+    .card .meta { font-size: 11px; color: #8e8e93; margin-top: 5px; display: flex; justify-content: space-between; }
+    .badge { font-size: 11px; font-weight: 700; color: #ffd60a; white-space: nowrap; }
+    .badge.wash { color: #ff453a; }
+
+    .bar { height: 6px; border-radius: 3px; background: #3a3a3c; margin-top: 6px; overflow: hidden; }
+    .bar > div { height: 100%; border-radius: 3px; transition: width 0.3s; }
+
+    /* ── Bottom sheet ── */
+    #sheet-bg {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 10;
+    }
+    #sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 11;
+      background: #2c2c2e; border-radius: 18px 18px 0 0;
+      padding: 16px 16px calc(env(safe-area-inset-bottom) + 20px);
+      max-height: 85vh; overflow-y: auto;
+      transform: translateY(100%); transition: transform 0.22s ease-out;
+      max-width: 560px; margin: 0 auto;
+    }
+    #sheet.open { transform: translateY(0); }
+    #sheet h3 { font-size: 20px; margin-bottom: 2px; }
+    #sheet .sub { color: #8e8e93; font-size: 13px; margin-bottom: 10px; }
+    #sheet .section { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8e8e93; margin: 16px 0 8px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      padding: 8px 12px; border-radius: 18px; border: 1px solid #48484a;
+      background: transparent; color: #f2f2f7; font-size: 14px; cursor: pointer;
+    }
+    .chip.sel { background: #30b0c7; border-color: #30b0c7; }
+    .chip .rate { color: #8e8e93; font-size: 11px; margin-left: 4px; }
+    .chip.sel .rate { color: #e5f6f9; }
+    .actions { display: flex; gap: 8px; margin-top: 14px; }
+    .actions .btn { flex: 1; padding: 12px; font-size: 16px; }
+    .preview { font-size: 13px; color: #aeaeb2; margin-top: 10px; }
+    .log { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #8e8e93; white-space: pre-wrap; line-height: 1.5; }
+    input, select {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #48484a;
+      background: #1c1c1e; color: #f2f2f7; font-size: 16px; margin-top: 4px;
+    }
+    label { display: block; font-size: 13px; color: #8e8e93; margin-top: 12px; }
+
+    #toast {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px);
+      transform: translateX(-50%); background: #3a3a3c; color: #f2f2f7;
+      padding: 10px 14px; border-radius: 12px; font-size: 14px; z-index: 20;
+      display: none; align-items: center; gap: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    }
+    #toast button { background: none; border: none; color: #30b0c7; font-size: 14px; font-weight: 700; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+<div id="auth" class="screen center">
+  <h1>Laundry Cycle</h1>
+  <p>Sign in with Google to load your clothes.</p>
+  <button class="btn" onclick="connectGoogle()">Connect with Google</button>
+  <a href="../index.html" style="color:#8e8e93;font-size:13px">← Back</a>
+</div>
+
+<div id="loading" class="screen center"><p>Loading…</p></div>
+
+<div id="setup" class="screen center">
+  <h1>Laundry Cycle</h1>
+  <p>This app keeps its data in two new tabs of your sheet, <b>LaundryItems</b> and <b>LaundryRotations</b>. They don't exist yet.</p>
+  <button class="btn" onclick="createTabs()">Create tabs</button>
+  <a href="../index.html" style="color:#8e8e93;font-size:13px">← Back</a>
+</div>
+
+<div id="main" class="screen">
+  <div id="header">
+    <div>
+      <a href="../index.html">← Home</a>
+      <h2>Laundry Cycle</h2>
+    </div>
+    <div class="right">
+      <button class="btn small grey" onclick="load()">&#8635;</button>
+      <button class="btn small" onclick="openAddItem()">+ Item</button>
+    </div>
+  </div>
+  <div id="content"></div>
+</div>
+
+<div id="sheet-bg" onclick="closeSheet()"></div>
+<div id="sheet"></div>
+<div id="toast"><span id="toast-msg"></span><button id="toast-undo" onclick="undo()">Undo</button></div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────────────────
+// Config
+// ─────────────────────────────────────────────────────────────────────────────
+const CLIENT_ID = "849477607564-p3jib8rsfvlv2fgsif1avafrjo4qac5k.apps.googleusercontent.com";
+const SHEET_ID  = "1JuWrIRP1aLT-clyunBYi4JXGoApalDRt5SrQRXSYywg";
+const ITEMS_TAB = "LaundryItems";
+const ROT_TAB   = "LaundryRotations";
+
+// LaundryItems columns: A=Item, B=Rotation, C=Stage, D=Soil, E=Updated(ISO), F=LastWashed(ISO), G=Log
+const ITEM_HEADERS = ["Item", "Rotation", "Stage", "Soil", "Updated", "LastWashed", "Log"];
+// LaundryRotations columns: A=Rotation, B=Stages ("Name:ceiling, Name:ceiling, …", cleanest first)
+const ROT_HEADERS = ["Rotation", "Stages"];
+const DEFAULT_ROTATIONS = [
+  ["Athletic shorts", "Storage:0, Sleep:25, Lounge:50, Exercise:100"],
+  ["T-shirts",        "Storage:0, Sleep:25, Lounge:50, Exercise:100"],
+  ["Jeans",           "Storage:0, Wearing:70"],
+];
+
+// Soil is a 0–100 scale (100 = must wash). Wearing adds soil per hour by activity:
+// the rate folds in both sweat and exposure to the environment.
+const ACTIVITIES = [
+  { id: "Sleep",    icon: "😴", rate: 2,  hours: 8 },
+  { id: "Lounge",   icon: "🛋️", rate: 1.5, hours: 4 },
+  { id: "Desk",     icon: "💻", rate: 2,  hours: 4 },
+  { id: "Errands",  icon: "🛒", rate: 4,  hours: 2 },
+  { id: "Walk",     icon: "🚶", rate: 6,  hours: 1 },
+  { id: "Outdoors", icon: "🌳", rate: 8,  hours: 2 },
+  { id: "Workout",  icon: "🏋️", rate: 20, hours: 1 },
+  { id: "Hard sweat", icon: "🥵", rate: 35, hours: 1 },
+  { id: "Dirty work", icon: "🧹", rate: 30, hours: 1 },
+];
+const DURATIONS = [0.25, 0.5, 1, 2, 4, 8];
+
+// Washing resets soil, depending on how it was washed.
+const WASHES = [
+  { id: "Machine", desc: "→ 0",        apply: s => 0 },
+  { id: "Hand",    desc: "→ 10",       apply: s => Math.min(s, 10) },
+  { id: "Rinse",   desc: "halves it",  apply: s => s * 0.5 },
+  { id: "Air out", desc: "−15%",       apply: s => s * 0.85 },
+];
+
+// Items out of storage pick up a little soil just from sitting around.
+const PASSIVE_PER_DAY = 0.3;
+const HAMPER = "Hamper";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Auth (token is handed over in the URL hash by the home page)
+// ─────────────────────────────────────────────────────────────────────────────
+let accessToken = null;
+
+function connectGoogle() {
+  const redirect = window.location.origin + window.location.pathname;
+  const params = new URLSearchParams({
+    client_id: CLIENT_ID,
+    redirect_uri: redirect,
+    response_type: "token",
+    scope: "https://www.googleapis.com/auth/spreadsheets",
+  });
+  window.location = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
+}
+
+function handleAuth() {
+  const hash = window.location.hash;
+  if (hash.includes("access_token")) {
+    const p = new URLSearchParams(hash.substring(1));
+    accessToken = p.get("access_token");
+    history.replaceState(null, "", window.location.pathname);
+    try { sessionStorage.setItem("laundryToken", accessToken); } catch (e) {}
+    return true;
+  }
+  try { accessToken = sessionStorage.getItem("laundryToken"); } catch (e) {}
+  return !!accessToken;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sheets API
+// ─────────────────────────────────────────────────────────────────────────────
+const API = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}`;
+
+class AuthError extends Error {}
+class MissingTabError extends Error {}
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+  });
+  if (res.status === 401) throw new AuthError("Token expired");
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = (data.error && data.error.message) || res.statusText;
+    if (res.status === 400 && /Unable to parse range/i.test(msg)) throw new MissingTabError(msg);
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function getValues(range) {
+  const data = await api(`/values/${encodeURIComponent(range)}`);
+  return data.values || [];
+}
+
+async function putValues(range, values) {
+  return api(`/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {
+    method: "PUT", body: JSON.stringify({ range, values }),
+  });
+}
+
+async function appendValues(range, values) {
+  return api(`/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+    method: "POST", body: JSON.stringify({ values }),
+  });
+}
+
+async function createTabs() {
+  show("loading");
+  try {
+    const meta = await api("?fields=sheets.properties.title");
+    const have = new Set((meta.sheets || []).map(s => s.properties.title));
+    const requests = [ITEMS_TAB, ROT_TAB].filter(t => !have.has(t))
+      .map(title => ({ addSheet: { properties: { title } } }));
+    if (requests.length) await api(":batchUpdate", { method: "POST", body: JSON.stringify({ requests }) });
+    if (!have.has(ITEMS_TAB)) await putValues(`${ITEMS_TAB}!A1:G1`, [ITEM_HEADERS]);
+    if (!have.has(ROT_TAB)) await putValues(`${ROT_TAB}!A1:B${DEFAULT_ROTATIONS.length + 1}`, [ROT_HEADERS, ...DEFAULT_ROTATIONS]);
+    await load();
+  } catch (e) { handleError(e); }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Model
+// ─────────────────────────────────────────────────────────────────────────────
+let rotations = [];   // [{ name, stages: [{ name, ceiling }] }]
+let items = [];       // [{ row, name, rotation, stage, soil, updated, lastWashed, log }]
+
+function parseStages(str) {
+  return String(str || "").split(",").map(s => s.trim()).filter(Boolean).map(s => {
+    const [name, ceil] = s.split(":").map(x => x.trim());
+    return { name, ceiling: Number(ceil) || 0 };
+  });
+}
+
+function rotationOf(item) {
+  return rotations.find(r => r.name === item.rotation)
+      || { name: item.rotation || "Other", stages: [{ name: "Storage", ceiling: 0 }, { name: "In use", ceiling: 100 }] };
+}
+
+function stageIndex(item) {
+  return rotationOf(item).stages.findIndex(s => s.name === item.stage);
+}
+
+function stageOf(item) {
+  return rotationOf(item).stages[stageIndex(item)] || null;
+}
+
+function isResting(item) {
+  // Storage (ceiling 0) and the hamper don't pick up passive soil.
+  const st = stageOf(item);
+  return item.stage === HAMPER || !st || st.ceiling === 0;
+}
+
+function daysSince(iso) {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  return isNaN(t) ? null : (Date.now() - t) / 86400000;
+}
+
+// Soil right now, including passive gain since the last write.
+function currentSoil(item) {
+  let s = item.soil;
+  const d = daysSince(item.updated);
+  if (!isResting(item) && d) s += d * PASSIVE_PER_DAY;
+  return Math.min(100, s);
+}
+
+// Freshness: share of the current stage's allowance still left (1 = fresh).
+function freshness(item) {
+  if (item.stage === HAMPER) return 0;
+  const st = stageOf(item);
+  if (!st) return 1 - currentSoil(item) / 100;
+  if (st.ceiling === 0) return currentSoil(item) > 0.5 ? 0 : 1;
+  return Math.max(0, 1 - currentSoil(item) / st.ceiling);
+}
+
+// What should happen next? null | { label, wash }
+function suggestion(item) {
+  if (item.stage === HAMPER) return { label: "Wash", wash: true };
+  const rot = rotationOf(item);
+  const i = stageIndex(item);
+  const st = rot.stages[i];
+  const soil = currentSoil(item);
+  if (!st || soil <= st.ceiling + 0.01) return null;
+  // Find the first later stage that can still tolerate this soil level.
+  for (let j = i + 1; j < rot.stages.length; j++) {
+    if (soil <= rot.stages[j].ceiling) return { label: "→ " + rot.stages[j].name, to: rot.stages[j].name };
+  }
+  return { label: "Wash", wash: true };
+}
+
+function nextStageName(item) {
+  if (item.stage === HAMPER) return null;
+  const rot = rotationOf(item);
+  const i = stageIndex(item);
+  return i >= 0 && i < rot.stages.length - 1 ? rot.stages[i + 1].name : HAMPER;
+}
+
+function barColor(f) {
+  if (f > 0.5) return "#30d158";
+  if (f > 0.2) return "#ffd60a";
+  return "#ff453a";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Load
+// ─────────────────────────────────────────────────────────────────────────────
+async function load() {
+  show("loading");
+  try {
+    const [rotRows, itemRows] = await Promise.all([getValues(ROT_TAB), getValues(ITEMS_TAB)]);
+    rotations = rotRows.slice(1).filter(r => (r[0] || "").trim())
+      .map(r => ({ name: r[0].trim(), stages: parseStages(r[1]) }));
+    items = [];
+    itemRows.forEach((r, i) => {
+      if (i === 0 || !(r[0] || "").trim()) return;
+      items.push({
+        row: i + 1,
+        name: r[0].trim(),
+        rotation: (r[1] || "").trim(),
+        stage: (r[2] || "").trim(),
+        soil: Number(r[3]) || 0,
+        updated: r[4] || "",
+        lastWashed: r[5] || "",
+        log: r[6] || "",
+      });
+    });
+    render();
+    show("main");
+  } catch (e) { handleError(e); }
+}
+
+function handleError(e) {
+  if (e instanceof AuthError) {
+    try { sessionStorage.removeItem("laundryToken"); } catch (_) {}
+    show("auth");
+  } else if (e instanceof MissingTabError) {
+    show("setup");
+  } else {
+    console.error(e);
+    alert("Error: " + e.message);
+    show(items.length ? "main" : "auth");
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Render
+// ─────────────────────────────────────────────────────────────────────────────
+function esc(str) {
+  return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// A value safe to drop into an inline onclick="fn(...)" attribute.
+function jsArg(v) { return esc(JSON.stringify(v)); }
+
+function ago(iso) {
+  const d = daysSince(iso);
+  if (d == null) return "never";
+  if (d < 1 / 24) return "just now";
+  if (d < 1) return Math.round(d * 24) + "h ago";
+  return Math.round(d) + "d ago";
+}
+
+function render() {
+  const el = document.getElementById("content");
+  let html = "";
+
+  const attention = items.map(it => ({ it, s: suggestion(it) })).filter(x => x.s);
+  if (attention.length) {
+    html += `<div id="attention"><div class="title">Needs attention</div>`;
+    attention.sort((a, b) => (b.s.wash ? 1 : 0) - (a.s.wash ? 1 : 0));
+    for (const { it, s } of attention) {
+      html += `<div class="att-row" onclick="openItem(${it.row})">
+        <span>${esc(it.name)} <span style="color:#8e8e93;font-size:13px">· ${esc(it.stage)}</span></span>
+        <span class="hint ${s.wash ? "wash" : ""}">${esc(s.label)}</span></div>`;
+    }
+    html += `</div>`;
+  }
+
+  // Rotations listed in the sheet first, then any rotation names only items use.
+  const names = rotations.map(r => r.name);
+  for (const it of items) if (!names.includes(it.rotation)) names.push(it.rotation);
+
+  for (const name of names) {
+    const rot = rotationOf({ rotation: name });
+    const its = items.filter(i => i.rotation === name);
+    const stages = [...rot.stages.map(s => s.name), HAMPER];
+    // Items whose stage isn't in the rotation still need to show up somewhere.
+    for (const it of its) if (!stages.includes(it.stage)) stages.splice(stages.length - 1, 0, it.stage);
+
+    html += `<div class="rotation"><div class="rot-title">${esc(name)} · ${its.length}</div>`;
+    for (const sn of stages) {
+      const st = rot.stages.find(s => s.name === sn);
+      const here = its.filter(i => i.stage === sn).sort((a, b) => currentSoil(a) - currentSoil(b));
+      const ceil = st ? (st.ceiling === 0 ? "clean" : `≤ ${st.ceiling}`) : (sn === HAMPER ? "to wash" : "");
+      html += `<div class="stage"><div class="stage-label">${esc(sn)}<span class="ceil">${ceil}</span></div><div class="stage-items">`;
+      if (!here.length) html += `<span class="empty">—</span>`;
+      for (const it of here) html += cardHtml(it);
+      html += `</div></div>`;
+    }
+    html += `</div>`;
+  }
+
+  if (!items.length) {
+    html += `<div class="center" style="display:flex;padding-top:40px"><p>No items yet. Tap <b>+ Item</b> to add your first piece of clothing.</p></div>`;
+  }
+  el.innerHTML = html;
+}
+
+function cardHtml(it) {
+  const f = freshness(it);
+  const s = suggestion(it);
+  return `<div class="card" onclick="openItem(${it.row})">
+    <div class="name"><span>${esc(it.name)}</span>${s ? `<span class="badge ${s.wash ? "wash" : ""}">${esc(s.label)}</span>` : ""}</div>
+    <div class="bar"><div style="width:${Math.round(f * 100)}%;background:${barColor(f)}"></div></div>
+    <div class="meta"><span>soil ${Math.round(currentSoil(it))}</span><span>washed ${ago(it.lastWashed)}</span></div>
+  </div>`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Item sheet
+// ─────────────────────────────────────────────────────────────────────────────
+let sel = { row: null, activity: null, hours: null, wash: null };
+
+function openItem(row) {
+  sel = { row, activity: null, hours: null, wash: null };
+  renderItemSheet();
+  openSheet();
+}
+
+function renderItemSheet() {
+  const it = items.find(i => i.row === sel.row);
+  if (!it) return closeSheet();
+  const rot = rotationOf(it);
+  const soil = currentSoil(it);
+  const f = freshness(it);
+  const s = suggestion(it);
+  const next = nextStageName(it);
+
+  let h = `<h3>${esc(it.name)}</h3>
+    <div class="sub">${esc(it.rotation)} · <b style="color:#f2f2f7">${esc(it.stage)}</b> · soil ${Math.round(soil)} · washed ${ago(it.lastWashed)}</div>
+    <div class="bar" style="height:8px"><div style="width:${Math.round(f * 100)}%;background:${barColor(f)}"></div></div>`;
+
+  // Quick actions
+  h += `<div class="actions">`;
+  if (s && s.to) h += `<button class="btn" onclick="moveTo(${jsArg(s.to)})">Move to ${esc(s.to)}</button>`;
+  else if (next && next !== HAMPER) h += `<button class="btn grey" onclick="moveTo(${jsArg(next)})">Advance → ${esc(next)}</button>`;
+  if (it.stage !== HAMPER) h += `<button class="btn ${s && s.wash ? "red" : "grey"}" onclick="moveTo(${jsArg(HAMPER)})">To hamper</button>`;
+  h += `</div>`;
+
+  // Wear
+  h += `<div class="section">Wore it for…</div><div class="chips">`;
+  for (const a of ACTIVITIES) {
+    h += `<button class="chip ${sel.activity === a.id ? "sel" : ""}" onclick="pickActivity('${a.id}')">${a.icon} ${a.id}<span class="rate">${a.rate}/h</span></button>`;
+  }
+  h += `</div>`;
+  if (sel.activity) {
+    h += `<div class="chips" style="margin-top:8px">`;
+    for (const d of DURATIONS) {
+      h += `<button class="chip ${sel.hours === d ? "sel" : ""}" onclick="pickHours(${d})">${fmtHours(d)}</button>`;
+    }
+    h += `</div>`;
+    const a = ACTIVITIES.find(x => x.id === sel.activity);
+    const add = a.rate * sel.hours;
+    const after = Math.min(100, soil + add);
+    const st = stageOf(it);
+    const over = st && st.ceiling > 0 && after > st.ceiling ? ` — over the ${esc(it.stage)} limit (${st.ceiling})` : "";
+    h += `<div class="preview">Soil ${Math.round(soil)} → <b>${Math.round(after)}</b> (+${round1(add)})${over}</div>
+      <div class="actions"><button class="btn" onclick="logWear()">Log wear</button></div>`;
+  }
+
+  // Wash
+  h += `<div class="section">Washed</div><div class="chips">`;
+  for (const w of WASHES) {
+    h += `<button class="chip ${sel.wash === w.id ? "sel" : ""}" onclick="pickWash('${w.id}')">${w.id}<span class="rate">${w.desc}</span></button>`;
+  }
+  h += `</div>`;
+  if (sel.wash) {
+    const w = WASHES.find(x => x.id === sel.wash);
+    const after = w.apply(soil);
+    const dest = washDestination(it, after);
+    h += `<div class="preview">Soil ${Math.round(soil)} → <b>${Math.round(after)}</b>, goes to <b>${esc(dest)}</b></div>
+      <div class="actions"><button class="btn" onclick="logWash()">Log wash</button></div>`;
+  }
+
+  // Move anywhere
+  h += `<div class="section">Move to stage</div><div class="chips">`;
+  for (const sn of [...rot.stages.map(x => x.name), HAMPER]) {
+    h += `<button class="chip ${sn === it.stage ? "sel" : ""}" onclick="moveTo(${jsArg(sn)})">${esc(sn)}</button>`;
+  }
+  h += `</div>`;
+
+  if (it.log.trim()) {
+    const lines = it.log.trim().split("\n").slice(-10).reverse().join("\n");
+    h += `<div class="section">History</div><div class="log">${esc(lines)}</div>`;
+  }
+
+  h += `<div class="actions"><button class="btn grey" onclick="closeSheet()">Close</button></div>`;
+  document.getElementById("sheet").innerHTML = h;
+}
+
+function pickActivity(id) {
+  sel.activity = sel.activity === id ? null : id;
+  sel.hours = sel.activity ? ACTIVITIES.find(a => a.id === id).hours : null;
+  renderItemSheet();
+}
+function pickHours(h) { sel.hours = h; renderItemSheet(); }
+function pickWash(id) { sel.wash = sel.wash === id ? null : id; renderItemSheet(); }
+
+function fmtHours(h) { return h < 1 ? `${Math.round(h * 60)}m` : `${h}h`; }
+function round1(n) { return Math.round(n * 10) / 10; }
+
+// After a wash: the cleanest stage that tolerates the resulting soil level
+// (a full wash lands in storage; an air-out may keep it in its current role).
+function washDestination(it, soil) {
+  const rot = rotationOf(it);
+  const st = rot.stages.find(s => soil <= s.ceiling + 0.01);
+  return st ? st.name : (rot.stages[0] ? rot.stages[0].name : HAMPER);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Writes
+// ─────────────────────────────────────────────────────────────────────────────
+let lastUndo = null;
+
+function stamp() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function rowValues(it) {
+  return [it.stage, round1(it.soil), it.updated, it.lastWashed, it.log];
+}
+
+async function saveItem(it, changes, logLine, toastMsg) {
+  const before = { ...it };
+  // Bake passive soil gain into the stored value before changing anything.
+  it.soil = currentSoil(it);
+  Object.assign(it, changes);
+  it.soil = Math.max(0, Math.min(100, it.soil));
+  it.updated = new Date().toISOString();
+  it.log = (it.log.trim() ? it.log.trim() + "\n" : "") + `${stamp()} — ${logLine}`;
+  render();
+  renderItemSheet();
+  try {
+    await putValues(`${ITEMS_TAB}!C${it.row}:G${it.row}`, [rowValues(it)]);
+    lastUndo = before;
+    toast(toastMsg, true);
+  } catch (e) {
+    Object.assign(it, before);
+    render();
+    renderItemSheet();
+    handleError(e);
+  }
+}
+
+async function logWear() {
+  const it = items.find(i => i.row === sel.row);
+  const a = ACTIVITIES.find(x => x.id === sel.activity);
+  if (!it || !a || !sel.hours) return;
+  const hours = sel.hours;
+  const soil = currentSoil(it);
+  const add = a.rate * hours;
+  const after = Math.min(100, soil + add);
+  sel.activity = sel.hours = null;
+  await saveItem(it, { soil: after },
+    `wore ${a.id} ${fmtHours(hours)} +${round1(add)} (${Math.round(soil)}→${Math.round(after)})`,
+    `${it.name}: soil ${Math.round(after)}`);
+}
+
+async function logWash() {
+  const it = items.find(i => i.row === sel.row);
+  const w = WASHES.find(x => x.id === sel.wash);
+  if (!it || !w) return;
+  const soil = currentSoil(it);
+  const after = w.apply(soil);
+  const dest = washDestination(it, after);
+  sel.wash = null;
+  const changes = { soil: after, stage: dest };
+  if (w.id === "Machine" || w.id === "Hand") changes.lastWashed = new Date().toISOString();
+  await saveItem(it, changes,
+    `washed ${w.id} (${Math.round(soil)}→${Math.round(after)}) → ${dest}`,
+    `${it.name} washed → ${dest}`);
+}
+
+async function moveTo(stage) {
+  const it = items.find(i => i.row === sel.row);
+  if (!it || it.stage === stage) return;
+  const from = it.stage;
+  // Putting something in the hamper is a judgement that it's dirty.
+  const changes = stage === HAMPER ? { stage, soil: 100 } : { stage };
+  await saveItem(it, changes, `moved ${from} → ${stage}`, `${it.name} → ${stage}`);
+}
+
+async function undo() {
+  if (!lastUndo) return;
+  const prev = lastUndo;
+  lastUndo = null;
+  const it = items.find(i => i.row === prev.row);
+  if (!it) return;
+  Object.assign(it, prev);
+  render();
+  if (sel.row === it.row && document.getElementById("sheet").classList.contains("open")) renderItemSheet();
+  hideToast();
+  try { await putValues(`${ITEMS_TAB}!C${it.row}:G${it.row}`, [rowValues(it)]); }
+  catch (e) { handleError(e); }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Add item
+// ─────────────────────────────────────────────────────────────────────────────
+function openAddItem() {
+  sel = { row: null };
+  const opts = rotations.map(r => `<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("");
+  document.getElementById("sheet").innerHTML = `
+    <h3>New item</h3>
+    <label>Name<input id="new-name" placeholder="e.g. Grey shorts"></label>
+    <label>Rotation<select id="new-rot" onchange="onRotChange()">${opts}<option value="__new">New rotation…</option></select></label>
+    <div id="new-rot-fields" style="display:none">
+      <label>Rotation name<input id="new-rot-name" placeholder="e.g. Hoodies"></label>
+      <label>Stages, cleanest first (name:soil limit)<input id="new-rot-stages" value="Storage:0, Lounge:40, Outdoors:100"></label>
+    </div>
+    <label>Starting stage<select id="new-stage"></select></label>
+    <div class="actions">
+      <button class="btn grey" onclick="closeSheet()">Cancel</button>
+      <button class="btn" onclick="addItem()">Add</button>
+    </div>`;
+  if (!rotations.length) document.getElementById("new-rot").value = "__new";
+  onRotChange();
+  openSheet();
+  setTimeout(() => document.getElementById("new-name").focus(), 250);
+}
+
+function onRotChange() {
+  const v = document.getElementById("new-rot").value;
+  const isNew = v === "__new";
+  document.getElementById("new-rot-fields").style.display = isNew ? "" : "none";
+  const stages = isNew ? parseStages(document.getElementById("new-rot-stages").value)
+                       : (rotations.find(r => r.name === v) || { stages: [] }).stages;
+  document.getElementById("new-stage").innerHTML =
+    stages.map(s => `<option>${esc(s.name)}</option>`).join("") + `<option>${HAMPER}</option>`;
+  if (isNew) document.getElementById("new-rot-stages").oninput = onRotChange;
+}
+
+async function addItem() {
+  const name = document.getElementById("new-name").value.trim();
+  let rotName = document.getElementById("new-rot").value;
+  const stage = document.getElementById("new-stage").value;
+  if (!name) return alert("Give it a name.");
+  try {
+    if (rotName === "__new") {
+      rotName = document.getElementById("new-rot-name").value.trim();
+      const stagesStr = document.getElementById("new-rot-stages").value.trim();
+      if (!rotName || !parseStages(stagesStr).length) return alert("Name the rotation and list its stages.");
+      if (!rotations.some(r => r.name === rotName)) {
+        await appendValues(`${ROT_TAB}!A:B`, [[rotName, stagesStr]]);
+      }
+    }
+    // Soil to start with: the stage's ceiling midpoint is a guess; start clean unless placed in the hamper.
+    const soil = stage === HAMPER ? 100 : 0;
+    const now = new Date().toISOString();
+    await appendValues(`${ITEMS_TAB}!A:G`, [[name, rotName, stage, soil, now, "", `${stamp()} — added in ${stage}`]]);
+    closeSheet();
+    await load();
+  } catch (e) { handleError(e); }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UI helpers
+// ─────────────────────────────────────────────────────────────────────────────
+function show(id) {
+  for (const s of ["auth", "loading", "setup", "main"]) {
+    document.getElementById(s).style.display = s === id ? "flex" : "none";
+  }
+}
+
+function openSheet() {
+  document.getElementById("sheet-bg").style.display = "block";
+  requestAnimationFrame(() => document.getElementById("sheet").classList.add("open"));
+}
+
+function closeSheet() {
+  document.getElementById("sheet").classList.remove("open");
+  document.getElementById("sheet-bg").style.display = "none";
+  sel = { row: null };
+}
+
+let toastTimer = null;
+function toast(msg, canUndo) {
+  document.getElementById("toast-msg").textContent = msg;
+  document.getElementById("toast-undo").style.display = canUndo ? "" : "none";
+  document.getElementById("toast").style.display = "flex";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 5000);
+}
+function hideToast() { document.getElementById("toast").style.display = "none"; }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Boot
+// ─────────────────────────────────────────────────────────────────────────────
+if (handleAuth()) load(); else show("auth");
+</script>
+</body>
+</html>
