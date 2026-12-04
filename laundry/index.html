@@ -252,6 +252,11 @@
   .sync { font-family: var(--f-mono); font-size: 11px; color: var(--faint); }
   .sync.err { color: var(--bad); }
   .toast.err { background: var(--bad); color: #fff; }
+  .log-row .delta { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+  .delta-in { width: 64px; font-family: var(--f-mono); font-size: 14px; text-align: right; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px; }
+  .delta-in:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .delta-in.ov { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .linkish { border: 0; background: none; color: var(--accent); font-size: 12px; font-weight: 600; padding: 0 2px; }
 </style>
 
 <div id="auth" class="screen-msg" hidden>
@@ -266,7 +271,7 @@
 <div id="setup" class="screen-msg" hidden>
   <h1>Laundry Cycle</h1>
   <p>This app keeps its data in two new tabs of your sheet: <b>LaundryArticles</b> (your clothes) and <b>LaundryEvents</b> (every move, wash and day log). They don't exist yet.</p>
-  <p>Creating them adds your 3 Sahara pants, 4 pairs of socks and 4 shorts (named Shorts 1–4; rename them in the sheet). Everything starts in Clean except Gray Sahara, which starts in Indoor light. Then drag each item to where it really is.</p>
+  <p>Creating them adds your 3 Sahara pants, 4 pairs of socks and 4 shorts. Gray shorts start in Sleep, Black 1 in Lounge, Black 2 in Exercise and Black 3 drying after a wash; Gray Sahara starts in Indoor light and everything else in Clean. Drag anything that's somewhere else.</p>
   <button class="btn" id="create-tabs">Create tabs</button>
   <a href="../index.html">← Home</a>
 </div>
@@ -354,7 +359,8 @@ const SEED = [
   ["Gray Sahara", "outdoor", "#8d9095", "light"], ["Light khaki Sahara", "outdoor", "#cdbd94"], ["Dark terra Sahara", "outdoor", "#8a4b38"],
   ["Orange-blue socks", "socks", "#e07b2a/#2f5fa0"], ["Black-red socks", "socks", "#26282c/#c0392b"],
   ["Brown-orange socks", "socks", "#6b4a32/#e07b2a"], ["Blue-gray socks", "socks", "#2f5fa0/#9a9ea4"],
-  ["Shorts 1", "indoor", "#2b2d31"], ["Shorts 2", "indoor", "#9a9ea4"], ["Shorts 3", "indoor", "#2f3f63"], ["Shorts 4", "indoor", "#b5433a"],
+  ["Gray shorts", "indoor", "#8f949a", "sleep"], ["Black shorts 1", "indoor", "#1f2023", "lounge"],
+  ["Black shorts 2", "indoor", "#2b2d31", "exercise"], ["Black shorts 3", "indoor", "#383a3f", "drying"],
 ];
 const DAY = 86400000;
 
@@ -427,7 +433,7 @@ async function load() {
       const t = Date.parse(r[0]);
       if (isNaN(t) || !r[1] || !r[2]) return;
       const e = { row: i + 2, t, item: r[1].trim(), kind: r[2].trim(), stage: (r[3] || "").trim() || null, state: (r[4] || "").trim() || null, detail: (r[5] || "").trim(), day: (r[6] || "").trim() };
-      if (e.kind === "daylog") (state.dayLogs[e.day] ||= {})[e.item] = e.detail;
+      if (e.kind === "daylog") applyLog(state.dayLogs, e.day, e.item, e.detail);
       else if (e.kind === "wash") { e.method = WASHES[e.detail] ? e.detail : "machine"; state.events.push(e); }
       else if (e.kind === "move" && e.stage) state.events.push(e);
     });
@@ -445,9 +451,11 @@ async function createTabs() {
     if (requests.length) await api(":batchUpdate", { method: "POST", body: JSON.stringify({ requests }) });
     const now = new Date().toISOString(), day = dayKey(Date.now());
     const arts = SEED.map(([name, pipeline, colors]) => [newId(name), name, pipeline, colors, now]);
-    const evs = arts.map(([id, name, pipeline], i) => {
+    const evs = arts.flatMap(([id, name, pipeline], i) => {
       const stage = SEED[i][3] || "clean";
-      return [now, id, "move", stage, "", "", "", `${name}: set up in ${stageDef(PIPELINES.find(p => p.id === pipeline), stage).name}`];
+      const rows = [[now, id, "move", stage, "", "", "", `${name}: set up in ${stageDef(PIPELINES.find(p => p.id === pipeline), stage).name}`]];
+      if (stage === "drying") rows.unshift([now, id, "wash", "", "", "machine", "", `${name}: machine wash`]);
+      return rows;
     });
     await putValues(`${ART_TAB}!A1:E${arts.length + 1}`, [ART_HEADERS, ...arts]);
     await putValues(`${EV_TAB}!A1:H${evs.length + 1}`, [EV_HEADERS, ...evs]);
@@ -471,7 +479,7 @@ async function record(evs, msg) {
   const added = evs.filter(e => e.kind !== "daylog");
   const prevLogs = JSON.parse(JSON.stringify(state.dayLogs));
   state.events.push(...added);
-  for (const e of evs) if (e.kind === "daylog") (state.dayLogs[e.day] ||= {})[e.item] = e.detail;
+  for (const e of evs) if (e.kind === "daylog") applyLog(state.dayLogs, e.day, e.item, e.detail);
   renderAll();
   pending++; setSync("Saving…");
   try {
@@ -518,6 +526,14 @@ function rateOf(pl, stage, st) {
   if (s.states) return (s.states.find(x => x.id === st) || s.states[0]).perDay;
   return s.perDay;
 }
+// A day log is an intensity ("light", "sweaty"…), a typed freshness change for the day ("-12", "+3"),
+// or "clear" to remove an earlier entry.
+function applyLog(logs, day, item, detail) {
+  const d = String(detail).trim();
+  if (d === "clear" || d === "") { if (logs[day]) delete logs[day][item]; return; }
+  (logs[day] ||= {})[item] = /^[+-]?\d+(\.\d+)?$/.test(d) ? Number(d) : d;
+}
+const isOverride = v => typeof v === "number";
 function multFor(itemId, key, logs) {
   const v = (logs[key] || {})[itemId];
   const i = INTENSITY.find(x => x.id === v);
@@ -529,15 +545,22 @@ function replay(it, T = state.now, logs = state.dayLogs) {
   const pl = plOf(it);
   const evs = state.events.filter(e => e.item === it.id && e.t <= T).sort((a, b) => a.t - b.t);
   let soil = 0, stage = null, st = null, t = null, lastWash = null, since = null, lastWorn = null;
+  const applied = new Set();
   for (const e of [...evs, { t: T, kind: "end" }]) {
     if (stage !== null) {
       let a = t;
       while (a < e.t) {
         const m = Math.min(e.t, nextMidnight(a));
-        const r = rateOf(pl, stage, st);
-        const mult = r > 0 ? multFor(it.id, dayKey(a), logs) : 1;
-        soil = clamp(soil + r * ((m - a) / DAY) * mult);
-        if (r > 0 && mult > 0) lastWorn = m;
+        const key = dayKey(a), ov = (logs[key] || {})[it.id];
+        if (isOverride(ov)) {
+          // A typed change replaces the whole day's calculated change, applied once at the start of the day.
+          if (!applied.has(key)) { applied.add(key); soil = clamp(soil - ov); if (ov < 0) lastWorn = m; }
+        } else {
+          const r = rateOf(pl, stage, st);
+          const mult = r > 0 ? multFor(it.id, key, logs) : 1;
+          soil = clamp(soil + r * ((m - a) / DAY) * mult);
+          if (r > 0 && mult > 0) lastWorn = m;
+        }
         // "In use today" only lasts the day: at midnight it becomes airing out.
         if (st === "use" && m === nextMidnight(a) && m < e.t) { st = "air"; since = m; }
         a = m;
@@ -733,7 +756,7 @@ function itemSheet() {
     if (b <= a) continue;
     const before = replay(it, a).soil, where = replay(it, b), after = where.soil;
     const lg = (state.dayLogs[dayKey(d)] || {})[it.id];
-    const lgName = (INTENSITY.find(i => i.id === lg) || {}).name;
+    const lgName = isOverride(lg) ? "Set by hand" : (INTENSITY.find(i => i.id === lg) || {}).name;
     rows.push(`<span><b>${dayLabel(d).replace(/,.*/, "")} ${new Date(d).getDate()}</b>  ${esc(placeName(it, where.stage, where.state))}  ${signed(before - after)} → ${r0(fr(after))}${lgName ? `  (${lgName.toLowerCase()})` : ""}</span>`);
   }
   $("sheet").innerHTML = `<div class="grab"></div>
@@ -758,15 +781,20 @@ function logSheet() {
   const days = [];
   for (let i = 0; i < 5; i++) days.push(startOfDay(state.now) - i * DAY);
   let h = `<div class="grab"></div><div><h3>Log ${esc(dayLabel(day))}</h3>
-    <div class="subt">How hard was each item worn? Freshness is worked out from the time each one spent in its stage.</div></div>
+    <div class="subt">How hard was each item worn? Freshness is worked out from the time each one spent in its stage. To set a change yourself, type it in the box, for an unworn item too.</div></div>
     <div class="chips">${days.map(d => `<button class="chip" data-logday="${d}" aria-pressed="${d === day}">${d === startOfDay(state.now) ? "Today" : dayLabel(d).split(",")[0]}${state.dayLogs[dayKey(d)] ? " ✓" : ""}</button>`).join("")}</div>`;
   const row = (it, worn) => {
     const x = replay(it, end);
-    const sel = draft[it.id] || "typical";
+    const v = draft[it.id], ov = isOverride(v);
+    const sel = ov ? null : (v || "typical");
     const before = replay(it, day, logsWith).soil, after = replay(it, end, logsWith).soil;
-    return `<div class="log-row${worn ? "" : " quiet"}">
+    const change = r0(before - after);
+    return `<div class="log-row${worn || ov ? "" : " quiet"}">
       <div class="who"><span class="sw" style="background:${swBg(it)}"></span><b>${esc(it.name)}</b><span>${esc(placeName(it, x.stage, x.state))}</span></div>
-      <div class="delta">${signed(before - after)} → <b>${r0(fr(after))}</b></div>
+      <div class="delta">
+        <input class="delta-in${ov ? " ov" : ""}" type="number" step="1" id="ov-${esc(it.id)}" data-ov="${esc(it.id)}" value="${change}" aria-label="Freshness change for ${esc(it.name)}"> → <b>${r0(fr(after))}</b>
+        ${ov ? `<button class="linkish" data-clear="${esc(it.id)}">reset</button>` : ""}
+      </div>
       ${worn ? `<div class="chips">${INTENSITY.map(i => `<button class="chip" data-int="${esc(it.id)}|${i.id}" aria-pressed="${sel === i.id}">${i.name}</button>`).join("")}</div>` : ""}
     </div>`;
   };
@@ -774,7 +802,7 @@ function logSheet() {
   h += items.map(it => row(it, true)).join("");
   const rest = state.items.filter(it => !items.includes(it));
   if (rest.length) h += `<div class="divider">Not worn</div>` + rest.map(it => row(it, false)).join("");
-  h += `<div class="row"><button class="btn quiet" data-close="1">Cancel</button><button class="btn" id="save-log" ${items.length ? "" : "disabled"}>Save day</button></div>`;
+  h += `<div class="row"><button class="btn quiet" data-close="1">Cancel</button><button class="btn" id="save-log">Save day</button></div>`;
   $("sheet").innerHTML = h;
 }
 
@@ -931,12 +959,18 @@ document.addEventListener("click", e => {
   if (t.id === "new-save") return saveNewItem();
   if (d.logday) { const day = Number(d.logday); sheet = { kind: "log", day, draft: { ...(state.dayLogs[dayKey(day)] || {}) } }; return renderSheet(); }
   if (d.int) { const [id, v] = d.int.split("|"); sheet.draft[id] = v; return renderSheet(); }
+  if (d.clear) { delete sheet.draft[d.clear]; return renderSheet(); }
   if (t.id === "save-log") {
     const key = dayKey(sheet.day), draft = sheet.draft, t0 = Date.now();
-    const evs = wornOn(sheet.day).map(it => {
-      const v = draft[it.id] || "typical";
-      return { t: t0, item: it.id, kind: "daylog", detail: v, day: key, note: `${it.name}: ${key} ${INTENSITY.find(i => i.id === v).name.toLowerCase()}` };
-    });
+    const worn = wornOn(sheet.day), saved = state.dayLogs[key] || {};
+    const evs = [];
+    for (const it of state.items) {
+      let v = draft[it.id];
+      if (v === undefined && worn.includes(it)) v = "typical";
+      if (v === undefined) { if (saved[it.id] !== undefined) v = "clear"; else continue; }
+      const what = isOverride(v) ? `freshness ${signed(v)} (set by hand)` : v === "clear" ? "entry removed" : INTENSITY.find(i => i.id === v).name.toLowerCase();
+      evs.push({ t: t0, item: it.id, kind: "daylog", detail: isOverride(v) ? (v > 0 ? "+" : "") + v : v, day: key, note: `${it.name}: ${key} ${what}` });
+    }
     closeSheet();
     return record(evs, `${dayLabel(Date.parse(key + "T12:00:00"))} logged`);
   }
@@ -959,9 +993,19 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && sheet) closeSheet();
 });
 $("scrim").addEventListener("click", closeSheet);
+// Typed freshness change in the day log: commit on change (blur or Enter), not on every keystroke.
+document.addEventListener("change", e => {
+  const el = e.target;
+  if (!sheet || sheet.kind !== "log" || !el.dataset || !el.dataset.ov) return;
+  const n = Math.round(Number(el.value));
+  if (el.value.trim() === "" || isNaN(n)) delete sheet.draft[el.dataset.ov];
+  else sheet.draft[el.dataset.ov] = Math.max(-100, Math.min(100, n));
+  renderSheet();
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.ov) e.target.blur(); });
 
 // Keep "x ago" labels and today's changes current; pick up edits from other devices when the tab comes back.
-setInterval(() => { if (!drag && !$("main").hidden) renderAll(); }, 60000);
+setInterval(() => { if (!drag && !sheet && !$("main").hidden) renderAll(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("main").hidden && !pending && !drag && !sheet) load(); });
 
 try { const v = localStorage.getItem("laundry-view"); if (v === "stages" || v === "items") view = v; } catch (_) {}
