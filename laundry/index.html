@@ -1,233 +1,384 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Laundry Cycle</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  /* Layout: two parallel pipelines (Indoor, Outdoor) read left → right. Items are dragged between stages.
+     Soil is computed from time spent in each stage; a daily log adjusts how hard each day was. */
+  :root {
+    --bg: #eef1f3;
+    --surface: #ffffff;
+    --surface-2: #e3e8ec;
+    --line: #cfd7dd;
+    --fg: #17212a;
+    --muted: #5d6b77;
+    --faint: #93a0aa;
+    --accent: #2a6f97;
+    --accent-fg: #ffffff;
+    --accent-soft: #d7e7f1;
+    --good: #2f9e62;
+    --warn: #c98a0b;
+    --bad: #c8432f;
+    --stage-0: #b9d4e6;
+    --stage-1: #9cc3c9;
+    --stage-2: #c9c08f;
+    --stage-3: #d29f6b;
+    --stage-h: #b9705a;
+    --stage-dry: #a9dcd6;     /* drying after a wash */
+    --shadow: 0 1px 2px rgba(23,33,42,.06), 0 4px 16px rgba(23,33,42,.06);
+    --lift: 0 10px 30px rgba(23,33,42,.25);
+    --scrim: rgba(15,22,28,.45);
+    --f-display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+    --f-body: "Inter", -apple-system, system-ui, sans-serif;
+    --f-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12181d; --surface: #1b232a; --surface-2: #232d35; --line: #2f3a43;
+      --fg: #e8eef2; --muted: #9aa8b3; --faint: #64727d;
+      --accent: #5aa9d6; --accent-fg: #0b1620; --accent-soft: #1d3444;
+      --good: #4cc283; --warn: #e3b23c; --bad: #ec6a55;
+      --stage-0: #35556b; --stage-1: #3d6267; --stage-2: #66613f; --stage-3: #7a5636; --stage-h: #7d4637; --stage-dry: #2c5f5a;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+      --lift: 0 10px 30px rgba(0,0,0,.5);
+      --scrim: rgba(0,0,0,.55);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12181d; --surface: #1b232a; --surface-2: #232d35; --line: #2f3a43;
+    --fg: #e8eef2; --muted: #9aa8b3; --faint: #64727d;
+    --accent: #5aa9d6; --accent-fg: #0b1620; --accent-soft: #1d3444;
+    --good: #4cc283; --warn: #e3b23c; --bad: #ec6a55;
+    --stage-0: #35556b; --stage-1: #3d6267; --stage-2: #66613f; --stage-3: #7a5636; --stage-h: #7d4637; --stage-dry: #2c5f5a;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.25);
+    --lift: 0 10px 30px rgba(0,0,0,.5);
+    --scrim: rgba(0,0,0,.55);
+    color-scheme: dark;
+  }
 
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-      background: #1c1c1e;
-      color: #f2f2f7;
-      height: 100vh;
-      overflow: hidden;
-      overscroll-behavior: none;
-      position: fixed;
-      width: 100%;
-    }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.4;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 12px 96px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-    .screen { display: none; width: 100%; height: 100%; }
-    .center { flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; }
-    .center h1 { font-size: 28px; }
-    .center p { color: #8e8e93; font-size: 14px; max-width: 320px; line-height: 1.4; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-family: var(--f-display); font-size: 30px; line-height: 1; margin: 0; letter-spacing: -0.01em; }
+  .proto { font-family: var(--f-mono); font-size: 11px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; margin-top: 6px; }
+  .seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; }
+  .seg button { border: 0; background: transparent; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: var(--shadow); }
 
-    .btn {
-      padding: 14px 28px; border-radius: 14px; border: none;
-      background: #30b0c7; color: white; font-size: 17px; font-weight: 600;
-      cursor: pointer;
-    }
-    .btn:active { opacity: 0.8; }
-    .btn.small { padding: 8px 14px; font-size: 14px; border-radius: 10px; }
-    .btn.grey { background: #3a3a3c; }
-    .btn.red { background: #ff453a; }
+  .toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .clock {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px 6px 14px;
+  }
+  .clock .when { font-family: var(--f-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .clock .when b { font-weight: 600; }
+  .clock .btns { display: flex; gap: 6px; }
+  .ghost { border: 1px solid var(--line); background: transparent; border-radius: 8px; padding: 5px 10px; font-size: 13px; font-weight: 500; }
+  .ghost:hover { background: var(--surface-2); }
+  .btn { border: 0; background: var(--accent); color: var(--accent-fg); border-radius: 10px; padding: 9px 14px; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; }
+  .btn.quiet { background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
+  .btn:active { transform: translateY(1px); }
+  .dotnote { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
 
-    /* ── Main ── */
-    #main { flex-direction: column; }
-    #header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: calc(env(safe-area-inset-top) + 12px) 16px 10px;
-    }
-    #header h2 { font-size: 22px; }
-    #header .right { display: flex; gap: 8px; }
-    #header a { color: #8e8e93; font-size: 13px; text-decoration: none; }
-    #content { flex: 1; overflow-y: auto; padding: 0 12px 100px; -webkit-overflow-scrolling: touch; }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .tag { font-family: var(--f-mono); font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+  .tag.move { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .tag.wash { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 
-    #attention { margin-bottom: 14px; }
-    #attention .title, .rot-title {
-      font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em;
-      color: #8e8e93; margin: 10px 4px 6px;
-    }
-    .att-row {
-      display: flex; justify-content: space-between; align-items: center;
-      background: #2c2c2e; border-radius: 10px; padding: 9px 12px; margin-bottom: 6px;
-      font-size: 15px; cursor: pointer;
-    }
-    .att-row .hint { color: #ffd60a; font-size: 13px; font-weight: 600; }
-    .att-row .hint.wash { color: #ff453a; }
+  .pipeline { display: flex; flex-direction: column; gap: 8px; }
+  .pl-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .pl-head h2 { font-family: var(--f-display); font-size: 21px; margin: 0; }
+  .pl-head .kind { color: var(--muted); font-size: 14px; }
+  .pl-head .count { font-family: var(--f-mono); font-size: 11.5px; color: var(--faint); margin-left: auto; }
+  .scroller { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
 
-    .rotation { margin-bottom: 18px; }
-    .stage {
-      display: flex; gap: 8px; align-items: stretch;
-      border-left: 3px solid #3a3a3c; margin: 0 0 6px 6px; padding-left: 10px;
-    }
-    .stage-label { width: 74px; flex-shrink: 0; padding-top: 8px; font-size: 13px; color: #aeaeb2; }
-    .stage-label .ceil { display: block; font-size: 11px; color: #636366; margin-top: 2px; }
-    .stage-items { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; min-height: 38px; align-content: flex-start; }
-    .stage-items .empty { color: #48484a; font-size: 13px; padding-top: 9px; }
+  /* Stages view */
+  .track { display: flex; align-items: stretch; min-width: min-content; }
+  .col {
+    flex: 1 0 150px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    display: flex; flex-direction: column; min-width: 150px; overflow: hidden; transition: box-shadow .15s, border-color .15s;
+  }
+  .col.wide { flex: 1.4 0 190px; min-width: 190px; }
+  .col-head { padding: 8px 10px 7px; border-top: 5px solid var(--c); display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .col-head b { font-size: 13.5px; font-weight: 600; }
+  .col-head small, .sub-head small { font-family: var(--f-mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; font-weight: 400; }
+  .col-body { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; flex: 1; min-height: 70px; border-radius: 0 0 10px 10px; transition: background .15s; }
+  .sub { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 9px; background: var(--bg); border: 1px dashed var(--line); min-height: 62px; transition: background .15s, border-color .15s; }
+  .sub-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .arrow { flex: 0 0 18px; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 16px; }
+  .none { color: var(--faint); font-size: 12.5px; padding: 4px 2px; }
+  .drop-over.col-body, .drop-over.sub { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); }
+  .drop-over.g-cell { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
-    .card {
-      background: #2c2c2e; border-radius: 10px; padding: 8px 10px;
-      min-width: 120px; flex: 1 1 120px; max-width: 100%; cursor: pointer;
-    }
-    .card:active { opacity: 0.7; }
-    .card .name { font-size: 15px; font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
-    .card .meta { font-size: 11px; color: #8e8e93; margin-top: 5px; display: flex; justify-content: space-between; }
-    .badge { font-size: 11px; font-weight: 700; color: #ffd60a; white-space: nowrap; }
-    .badge.wash { color: #ff453a; }
+  .card {
+    border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 7px 8px;
+    display: flex; flex-direction: column; gap: 5px; cursor: grab; text-align: left; width: 100%;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  .col-body > .card { background: var(--bg); }
+  .card:hover { border-color: var(--accent); }
+  .card.lifted { opacity: .3; }
+  .card .top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .card .nm { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .card .bot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .card .bot .fr { color: var(--fg); font-weight: 600; }
+  .bar { height: 5px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+  .bar { position: relative; }
+  .bar .lim { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--fg); opacity: .55; border-radius: 1px; }
+  .bar i { display: block; height: 100%; border-radius: 3px; transition: width .35s ease, background-color .35s; }
+  .sw { width: 12px; height: 12px; border-radius: 4px; flex-shrink: 0; box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); }
+  .ghost-card { position: fixed; z-index: 50; pointer-events: none; box-shadow: var(--lift); transform: rotate(-2deg) scale(1.03); opacity: .96; }
 
-    .bar { height: 6px; border-radius: 3px; background: #3a3a3c; margin-top: 6px; overflow: hidden; }
-    .bar > div { height: 100%; border-radius: 3px; transition: width 0.3s; }
+  /* Items view */
+  .grid { display: grid; min-width: min-content; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .grid > div { display: flex; align-items: center; }
+  .g-head { padding: 8px 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); justify-content: center; text-align: center; border-bottom: 1px solid var(--line); border-top: 5px solid var(--c); line-height: 1.2; }
+  .g-head.first { border-top-color: transparent; justify-content: flex-start; padding-left: 12px; }
+  .g-name { padding: 9px 12px; gap: 8px; border-bottom: 1px solid var(--line); min-width: 0; cursor: pointer; }
+  .g-name .txt { display: flex; flex-direction: column; min-width: 0; gap: 3px; flex: 1; }
+  .g-name .txt b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .g-cell { position: relative; justify-content: center; border-bottom: 1px solid var(--line); min-height: 58px; transition: background .15s; }
+  .g-cell::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 3px; transform: translateY(-50%); background: var(--c); opacity: .35; }
+  .g-cell.past::before { opacity: 1; }
+  .g-cell.first::before { left: 50%; }
+  .g-cell.last::before { right: 50%; }
+  .pin { position: relative; display: flex; flex-direction: column; align-items: center; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .pin .dot { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--surface); box-shadow: 0 0 0 1.5px var(--fg); }
+  .pin .slot { position: absolute; top: 27px; font-size: 10px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .pin.lifted { opacity: .3; }
+  .grid .last-row { border-bottom: 0; }
+  .g-name, .g-head.first { position: sticky; left: 0; z-index: 2; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+  .after-wash { border-left: 2px dashed var(--faint); }
+  .g-head.after-wash small { display: block; font-weight: 500; color: var(--faint); font-size: 10px; }
+  .g-name .meta, .card .meta2 { font-family: var(--f-mono); font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .arrow.wash-edge { flex-basis: 26px; writing-mode: vertical-rl; font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); border-left: 2px dashed var(--faint); margin-left: 6px; }
 
-    /* ── Bottom sheet ── */
-    #sheet-bg {
-      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 10;
-    }
-    #sheet {
-      position: fixed; left: 0; right: 0; bottom: 0; z-index: 11;
-      background: #2c2c2e; border-radius: 18px 18px 0 0;
-      padding: 16px 16px calc(env(safe-area-inset-bottom) + 20px);
-      max-height: 85vh; overflow-y: auto;
-      transform: translateY(100%); transition: transform 0.22s ease-out;
-      max-width: 560px; margin: 0 auto;
-    }
-    #sheet.open { transform: translateY(0); }
-    #sheet h3 { font-size: 20px; margin-bottom: 2px; }
-    #sheet .sub { color: #8e8e93; font-size: 13px; margin-bottom: 10px; }
-    #sheet .section { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8e8e93; margin: 16px 0 8px; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .chip {
-      padding: 8px 12px; border-radius: 18px; border: 1px solid #48484a;
-      background: transparent; color: #f2f2f7; font-size: 14px; cursor: pointer;
-    }
-    .chip.sel { background: #30b0c7; border-color: #30b0c7; }
-    .chip .rate { color: #8e8e93; font-size: 11px; margin-left: 4px; }
-    .chip.sel .rate { color: #e5f6f9; }
-    .actions { display: flex; gap: 8px; margin-top: 14px; }
-    .actions .btn { flex: 1; padding: 12px; font-size: 16px; }
-    .preview { font-size: 13px; color: #aeaeb2; margin-top: 10px; }
-    .log { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #8e8e93; white-space: pre-wrap; line-height: 1.5; }
-    input, select {
-      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #48484a;
-      background: #1c1c1e; color: #f2f2f7; font-size: 16px; margin-top: 4px;
-    }
-    label { display: block; font-size: 13px; color: #8e8e93; margin-top: 12px; }
+  .attn { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .attn-chip { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 6px 5px 10px; font-size: 13.5px; }
 
-    #toast {
-      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px);
-      transform: translateX(-50%); background: #3a3a3c; color: #f2f2f7;
-      padding: 10px 14px; border-radius: 12px; font-size: 14px; z-index: 20;
-      display: none; align-items: center; gap: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.4);
-    }
-    #toast button { background: none; border: none; color: #30b0c7; font-size: 14px; font-weight: 700; cursor: pointer; }
-  </style>
+  /* Sheet */
+  .scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; margin: 0 auto; max-width: 600px;
+    background: var(--surface); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18);
+    max-height: 88vh; overflow-y: auto;
+    padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 20px) max(16px, env(safe-area-inset-left, 0px));
+    transform: translateY(105%); transition: transform .22s ease-out; visibility: hidden;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .sheet.open { transform: none; visibility: visible; }
+  .grab { width: 38px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 2px; flex-shrink: 0; }
+  .sheet h3 { font-family: var(--f-display); font-size: 22px; margin: 0; display: flex; align-items: center; gap: 8px; }
+  .sheet h3 .sw { width: 16px; height: 16px; }
+  .sheet .subt { color: var(--muted); font-size: 13px; }
+  .sheet .subt b { color: var(--fg); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 11px; font-size: 13.5px;
+    display: inline-flex; align-items: baseline; gap: 5px;
+  }
+  .chip small { font-family: var(--f-mono); font-size: 10.5px; color: var(--faint); }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .chip[aria-pressed="true"] small { color: inherit; opacity: .75; }
+  .log-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 10px 0; border-top: 1px solid var(--line); align-items: center; }
+  .log-row .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .log-row .who b { font-weight: 600; font-size: 14.5px; }
+  .log-row .who span { color: var(--muted); font-size: 12.5px; }
+  .log-row .delta { font-family: var(--f-mono); font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .log-row .delta b { color: var(--fg); }
+  .log-row .chips { grid-column: 1 / -1; }
+  .divider { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .log-row.quiet .who b { font-weight: 500; color: var(--muted); }
+  .check { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .check .grow { flex: 1; min-width: 0; }
+  .check .grow span { color: var(--muted); font-size: 12.5px; }
+  .gauge { display: flex; flex-direction: column; gap: 4px; }
+  .gauge .scale { position: relative; height: 14px; border-radius: 7px; overflow: hidden; display: flex; }
+  .gauge .scale span { height: 100%; }
+  .gauge .needle { position: absolute; top: -3px; width: 3px; height: 20px; background: var(--fg); border-radius: 2px; transform: translateX(-50%); }
+  .gauge .ticks { position: relative; height: 14px; font-family: var(--f-mono); font-size: 10px; color: var(--faint); }
+  .gauge .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row .btn { flex: 1 1 auto; justify-content: center; }
+  .hist { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .hist b { color: var(--fg); font-weight: 600; }
+  .note { font-size: 12.5px; color: var(--muted); }
+
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%); z-index: 30;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+    background: var(--fg); color: var(--bg); border-radius: 12px; padding: 10px 14px; font-size: 14px;
+    display: flex; gap: 14px; align-items: center; box-shadow: var(--shadow); max-width: calc(100% - 32px);
+  }
+  .toast button { border: 0; background: none; color: var(--accent-soft); font-weight: 700; }
+  .legend { font-size: 12.5px; color: var(--muted); max-width: 72ch; margin: 0; }
+  footer { font-size: 12px; color: var(--faint); }
+  footer button { border: 0; background: none; color: var(--muted); text-decoration: underline; font-size: 12px; padding: 0; }
+  body.dragging, body.dragging * { cursor: grabbing !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
 </head>
 <body>
+<style>
+  /* App additions on top of the prototype styles */
+  body { padding-top: max(12px, env(safe-area-inset-top, 0px)); }
+  .screen-msg { max-width: 420px; margin: 12vh auto 0; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+  .screen-msg h1 { font-size: 34px; }
+  .screen-msg p { color: var(--muted); margin: 0; line-height: 1.5; }
+  .screen-msg a, .home-link { color: var(--muted); font-size: 13px; }
+  .home-link { text-decoration: none; display: inline-block; margin-bottom: 6px; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .field input, .field select { font: inherit; font-size: 16px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+  .field input[type="color"] { padding: 2px; height: 42px; width: 64px; }
+  .colors { display: flex; gap: 12px; align-items: flex-end; }
+  .sync { font-family: var(--f-mono); font-size: 11px; color: var(--faint); }
+  .sync.err { color: var(--bad); }
+  .toast.err { background: var(--bad); color: #fff; }
+</style>
 
-<div id="auth" class="screen center">
+<div id="auth" class="screen-msg" hidden>
   <h1>Laundry Cycle</h1>
-  <p>Sign in with Google to load your clothes.</p>
-  <button class="btn" onclick="connectGoogle()">Connect with Google</button>
-  <a href="../index.html" style="color:#8e8e93;font-size:13px">← Back</a>
+  <p>Sign in with Google to load your clothes from the trip-planning sheet.</p>
+  <button class="btn" id="connect">Connect with Google</button>
+  <a href="../index.html">← Home</a>
 </div>
 
-<div id="loading" class="screen center"><p>Loading…</p></div>
+<div id="loading" class="screen-msg" hidden><p>Loading…</p></div>
 
-<div id="setup" class="screen center">
+<div id="setup" class="screen-msg" hidden>
   <h1>Laundry Cycle</h1>
-  <p>This app keeps its data in two new tabs of your sheet, <b>LaundryItems</b> and <b>LaundryRotations</b>. They don't exist yet.</p>
-  <button class="btn" onclick="createTabs()">Create tabs</button>
-  <a href="../index.html" style="color:#8e8e93;font-size:13px">← Back</a>
+  <p>This app keeps its data in two new tabs of your sheet: <b>LaundryArticles</b> (your clothes) and <b>LaundryEvents</b> (every move, wash and day log). They don't exist yet.</p>
+  <p>Creating them adds your 3 Sahara pants, 4 pairs of socks and 4 shorts (named Shorts 1–4; rename them in the sheet). Everything starts in Clean except Gray Sahara, which starts in Indoor light. Then drag each item to where it really is.</p>
+  <button class="btn" id="create-tabs">Create tabs</button>
+  <a href="../index.html">← Home</a>
 </div>
 
-<div id="main" class="screen">
-  <div id="header">
+<div class="wrap" id="main" hidden>
+  <header>
     <div>
-      <a href="../index.html">← Home</a>
-      <h2>Laundry Cycle</h2>
+      <a class="home-link" href="../index.html">← Home</a>
+      <h1>Laundry Cycle</h1>
+      <div class="proto" id="sync">Synced with Google Sheets</div>
     </div>
-    <div class="right">
-      <button class="btn small grey" onclick="load()">&#8635;</button>
-      <button class="btn small" onclick="openAddItem()">+ Item</button>
+    <div class="seg" role="group" aria-label="View">
+      <button id="v-items" data-view="items" aria-pressed="true">Items</button>
+      <button id="v-stages" data-view="stages" aria-pressed="false">Stages</button>
     </div>
+  </header>
+
+  <div class="toolbar">
+    <button class="btn" id="log-day-btn"></button>
+    <button class="btn quiet" id="laundry-btn">Do laundry</button>
+    <button class="btn quiet" id="add-btn">+ Item</button>
+    <button class="ghost" id="refresh" style="margin-left:auto" title="Reload from the sheet">&#8635; Refresh</button>
   </div>
-  <div id="content"></div>
+  <div class="attn" id="attn"></div>
+
+  <div id="pipelines" style="display:flex;flex-direction:column;gap:26px"></div>
+
+  <p class="legend">Drag an item's dot between stages (on a phone, press and hold first). Washing is the step into <b>Drying</b>: drop an item there, or use Do laundry, then move it to Clean once it's dry. Freshness starts at 100 after a wash and drops at each stage's daily rate for every day an item spends there. The mark on each bar is where it should move on. <b>Log today</b> adjusts each worn item for the day; days you don't log count as typical. Airing out brings freshness back up, and pants in use move to airing out at midnight.</p>
 </div>
 
-<div id="sheet-bg" onclick="closeSheet()"></div>
-<div id="sheet"></div>
-<div id="toast"><span id="toast-msg"></span><button id="toast-undo" onclick="undo()">Undo</button></div>
+<div class="scrim" id="scrim" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Details"></div>
+<div class="toast" id="toast" hidden><span id="toast-msg"></span><button id="toast-undo">Undo</button></div>
 
 <script>
-// ─────────────────────────────────────────────────────────────────────────────
-// Config
-// ─────────────────────────────────────────────────────────────────────────────
+// ─── Config ──────────────────────────────────────────────────────────────────
 const CLIENT_ID = "849477607564-p3jib8rsfvlv2fgsif1avafrjo4qac5k.apps.googleusercontent.com";
 const SHEET_ID  = "1JuWrIRP1aLT-clyunBYi4JXGoApalDRt5SrQRXSYywg";
-const ITEMS_TAB = "LaundryItems";
-const ROT_TAB   = "LaundryRotations";
+const ART_TAB = "LaundryArticles";
+const EV_TAB  = "LaundryEvents";
+// LaundryArticles: A=ID  B=Name  C=Pipeline  D=Colors ("#a" or "#a/#b")  E=Added
+// LaundryEvents:   A=Time (ISO)  B=Item ID  C=Kind (move|wash|daylog)  D=Stage  E=State  F=Detail (wash method / intensity)  G=Day (YYYY-MM-DD, daylog)  H=Note
+const ART_HEADERS = ["ID", "Name", "Pipeline", "Colors", "Added"];
+const EV_HEADERS  = ["Time", "Item", "Kind", "Stage", "State", "Detail", "Day", "Note"];
 
-// LaundryItems columns: A=Item, B=Rotation, C=Stage, D=Soil, E=Updated(ISO), F=LastWashed(ISO), G=Log
-const ITEM_HEADERS = ["Item", "Rotation", "Stage", "Soil", "Updated", "LastWashed", "Log"];
-// LaundryRotations columns: A=Rotation, B=Stages ("Name:ceiling, Name:ceiling, …", cleanest first)
-const ROT_HEADERS = ["Rotation", "Stages"];
-const DEFAULT_ROTATIONS = [
-  ["Athletic shorts", "Storage:0, Sleep:25, Lounge:50, Exercise:100"],
-  ["T-shirts",        "Storage:0, Sleep:25, Lounge:50, Exercise:100"],
-  ["Jeans",           "Storage:0, Wearing:70"],
+// ─── Model ───────────────────────────────────────────────────────────────────
+// A pipeline is a row of stages, cleanest first. Each stage has a soil limit and a soil rate per day
+// spent there (at "typical" wear); the UI shows freshness = 100 − soil. Washing isn't a stage: it's the
+// boundary into Drying.
+const DRYING = { id: "drying", name: "Drying", ceiling: 0, perDay: 0, drying: true };
+const CLEAN = { id: "clean", name: "Clean", ceiling: 0, perDay: 0 };
+const PIPELINES = [
+  { id: "indoor", name: "Indoor", kind: "Shorts", stages: [
+    CLEAN,
+    { id: "sleep",    name: "Sleep",    ceiling: 25, perDay: 6 },
+    { id: "lounge",   name: "Lounge",   ceiling: 50, perDay: 8 },
+    { id: "exercise", name: "Exercise", ceiling: 80, perDay: 15 },
+    DRYING,
+  ]},
+  { id: "outdoor", name: "Outdoor", kind: "REI Sahara pants", stages: [
+    CLEAN,
+    { id: "light",  name: "Indoor light",   ceiling: 35, perDay: 6 },
+    { id: "active", name: "Active outdoor", ceiling: 80,
+      states: [{ id: "use", name: "In use today", perDay: 30 }, { id: "air", name: "Airing out", perDay: -6 }] },
+    DRYING,
+  ]},
+  { id: "socks", name: "Socks", kind: "Pairs", stages: [
+    CLEAN,
+    { id: "indoor", name: "Indoor",       ceiling: 30, perDay: 15 },
+    { id: "out",    name: "Out & active", ceiling: 80, perDay: 35 },
+    DRYING,
+  ]},
 ];
-
-// Soil is a 0–100 scale (100 = must wash). Wearing adds soil per hour by activity:
-// the rate folds in both sweat and exposure to the environment.
-const ACTIVITIES = [
-  { id: "Sleep",    icon: "😴", rate: 2,  hours: 8 },
-  { id: "Lounge",   icon: "🛋️", rate: 1.5, hours: 4 },
-  { id: "Desk",     icon: "💻", rate: 2,  hours: 4 },
-  { id: "Errands",  icon: "🛒", rate: 4,  hours: 2 },
-  { id: "Walk",     icon: "🚶", rate: 6,  hours: 1 },
-  { id: "Outdoors", icon: "🌳", rate: 8,  hours: 2 },
-  { id: "Workout",  icon: "🏋️", rate: 20, hours: 1 },
-  { id: "Hard sweat", icon: "🥵", rate: 35, hours: 1 },
-  { id: "Dirty work", icon: "🧹", rate: 30, hours: 1 },
+const INTENSITY = [
+  { id: "none",    name: "Didn't wear", mult: 0 },
+  { id: "light",   name: "Light",       mult: 0.5 },
+  { id: "typical", name: "Typical",     mult: 1 },
+  { id: "sweaty",  name: "Sweaty",      mult: 2 },
 ];
-const DURATIONS = [0.25, 0.5, 1, 2, 4, 8];
-
-// Washing resets soil, depending on how it was washed.
-const WASHES = [
-  { id: "Machine", desc: "→ 0",        apply: s => 0 },
-  { id: "Hand",    desc: "→ 10",       apply: s => Math.min(s, 10) },
-  { id: "Rinse",   desc: "halves it",  apply: s => s * 0.5 },
-  { id: "Air out", desc: "−15%",       apply: s => s * 0.85 },
+const WASHES = {
+  machine: { name: "Machine", desc: "back to 100", apply: s => 0 },
+  hand:    { name: "Hand",    desc: "back to 90",  apply: s => Math.min(s, 10) },
+};
+const SEED = [
+  ["Gray Sahara", "outdoor", "#8d9095", "light"], ["Light khaki Sahara", "outdoor", "#cdbd94"], ["Dark terra Sahara", "outdoor", "#8a4b38"],
+  ["Orange-blue socks", "socks", "#e07b2a/#2f5fa0"], ["Black-red socks", "socks", "#26282c/#c0392b"],
+  ["Brown-orange socks", "socks", "#6b4a32/#e07b2a"], ["Blue-gray socks", "socks", "#2f5fa0/#9a9ea4"],
+  ["Shorts 1", "indoor", "#2b2d31"], ["Shorts 2", "indoor", "#9a9ea4"], ["Shorts 3", "indoor", "#2f3f63"], ["Shorts 4", "indoor", "#b5433a"],
 ];
+const DAY = 86400000;
 
-// Items out of storage pick up a little soil just from sitting around.
-const PASSIVE_PER_DAY = 0.3;
-const HAMPER = "Hamper";
+// ─── State ───────────────────────────────────────────────────────────────────
+let state = { now: Date.now(), items: [], events: [], dayLogs: {} };
+let sheetIds = {};
+let view = "items";
+let sheet = null;
+let lastWrite = null;     // { start, end } rows of the last append, for undo
+let pending = 0;
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Auth (token is handed over in the URL hash by the home page)
-// ─────────────────────────────────────────────────────────────────────────────
+// ─── Auth (token handed over in the URL hash by the home page) ───────────────
 let accessToken = null;
-
 function connectGoogle() {
-  const redirect = window.location.origin + window.location.pathname;
   const params = new URLSearchParams({
-    client_id: CLIENT_ID,
-    redirect_uri: redirect,
-    response_type: "token",
-    scope: "https://www.googleapis.com/auth/spreadsheets",
+    client_id: CLIENT_ID, redirect_uri: location.origin + location.pathname,
+    response_type: "token", scope: "https://www.googleapis.com/auth/spreadsheets",
   });
-  window.location = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
+  location = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
-
 function handleAuth() {
-  const hash = window.location.hash;
-  if (hash.includes("access_token")) {
-    const p = new URLSearchParams(hash.substring(1));
-    accessToken = p.get("access_token");
-    history.replaceState(null, "", window.location.pathname);
+  if (location.hash.includes("access_token")) {
+    accessToken = new URLSearchParams(location.hash.substring(1)).get("access_token");
+    history.replaceState(null, "", location.pathname);
     try { sessionStorage.setItem("laundryToken", accessToken); } catch (e) {}
     return true;
   }
@@ -235,541 +386,587 @@ function handleAuth() {
   return !!accessToken;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Sheets API
-// ─────────────────────────────────────────────────────────────────────────────
+// ─── Sheets API ──────────────────────────────────────────────────────────────
 const API = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}`;
-
 class AuthError extends Error {}
-class MissingTabError extends Error {}
-
 async function api(path, opts = {}) {
-  const res = await fetch(API + path, {
-    ...opts,
-    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-  });
-  if (res.status === 401) throw new AuthError("Token expired");
+  const res = await fetch(API + path, { ...opts, headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" } });
+  if (res.status === 401) throw new AuthError("Your Google sign-in expired.");
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = (data.error && data.error.message) || res.statusText;
-    if (res.status === 400 && /Unable to parse range/i.test(msg)) throw new MissingTabError(msg);
-    throw new Error(msg);
-  }
+  if (!res.ok) throw new Error((data.error && data.error.message) || res.statusText);
   return data;
 }
-
-async function getValues(range) {
-  const data = await api(`/values/${encodeURIComponent(range)}`);
-  return data.values || [];
+const enc = encodeURIComponent;
+function putValues(range, values) {
+  return api(`/values/${enc(range)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ range, values }) });
+}
+async function appendRows(tab, values) {
+  const res = await api(`/values/${enc(tab + "!A:H")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values }) });
+  const m = /!A(\d+):[A-Z]+(\d+)/.exec(res.updates.updatedRange);
+  return m ? { tab, start: +m[1], end: +m[2] } : null;
 }
 
-async function putValues(range, values) {
-  return api(`/values/${encodeURIComponent(range)}?valueInputOption=RAW`, {
-    method: "PUT", body: JSON.stringify({ range, values }),
-  });
+async function fetchMeta() {
+  const meta = await api("?fields=sheets.properties(title,sheetId)");
+  sheetIds = {};
+  for (const s of meta.sheets || []) sheetIds[s.properties.title] = s.properties.sheetId;
 }
 
-async function appendValues(range, values) {
-  return api(`/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-    method: "POST", body: JSON.stringify({ values }),
-  });
+async function load() {
+  try {
+    await fetchMeta();
+    if (!(ART_TAB in sheetIds) || !(EV_TAB in sheetIds)) return show("setup");
+    const data = await api(`/values:batchGet?ranges=${enc(ART_TAB + "!A2:E")}&ranges=${enc(EV_TAB + "!A2:H")}`);
+    const [arts, evs] = data.valueRanges.map(v => v.values || []);
+    state.items = arts.filter(r => r[0] && r[2]).map(r => ({
+      id: r[0].trim(), name: (r[1] || r[0]).trim(), pipeline: r[2].trim(), swatch: (r[3] || "#9a9ea4").trim(),
+    })).filter(it => PIPELINES.some(p => p.id === it.pipeline));
+    state.events = [];
+    state.dayLogs = {};
+    evs.forEach((r, i) => {
+      const t = Date.parse(r[0]);
+      if (isNaN(t) || !r[1] || !r[2]) return;
+      const e = { row: i + 2, t, item: r[1].trim(), kind: r[2].trim(), stage: (r[3] || "").trim() || null, state: (r[4] || "").trim() || null, detail: (r[5] || "").trim(), day: (r[6] || "").trim() };
+      if (e.kind === "daylog") (state.dayLogs[e.day] ||= {})[e.item] = e.detail;
+      else if (e.kind === "wash") { e.method = WASHES[e.detail] ? e.detail : "machine"; state.events.push(e); }
+      else if (e.kind === "move" && e.stage) state.events.push(e);
+    });
+    setSync(`Synced ${new Date().toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })}`);
+    show("main");
+    renderAll();
+  } catch (e) { handleError(e); }
 }
 
 async function createTabs() {
   show("loading");
   try {
-    const meta = await api("?fields=sheets.properties.title");
-    const have = new Set((meta.sheets || []).map(s => s.properties.title));
-    const requests = [ITEMS_TAB, ROT_TAB].filter(t => !have.has(t))
-      .map(title => ({ addSheet: { properties: { title } } }));
+    await fetchMeta();
+    const requests = [ART_TAB, EV_TAB].filter(t => !(t in sheetIds)).map(title => ({ addSheet: { properties: { title } } }));
     if (requests.length) await api(":batchUpdate", { method: "POST", body: JSON.stringify({ requests }) });
-    if (!have.has(ITEMS_TAB)) await putValues(`${ITEMS_TAB}!A1:G1`, [ITEM_HEADERS]);
-    if (!have.has(ROT_TAB)) await putValues(`${ROT_TAB}!A1:B${DEFAULT_ROTATIONS.length + 1}`, [ROT_HEADERS, ...DEFAULT_ROTATIONS]);
-    await load();
-  } catch (e) { handleError(e); }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Model
-// ─────────────────────────────────────────────────────────────────────────────
-let rotations = [];   // [{ name, stages: [{ name, ceiling }] }]
-let items = [];       // [{ row, name, rotation, stage, soil, updated, lastWashed, log }]
-
-function parseStages(str) {
-  return String(str || "").split(",").map(s => s.trim()).filter(Boolean).map(s => {
-    const [name, ceil] = s.split(":").map(x => x.trim());
-    return { name, ceiling: Number(ceil) || 0 };
-  });
-}
-
-function rotationOf(item) {
-  return rotations.find(r => r.name === item.rotation)
-      || { name: item.rotation || "Other", stages: [{ name: "Storage", ceiling: 0 }, { name: "In use", ceiling: 100 }] };
-}
-
-function stageIndex(item) {
-  return rotationOf(item).stages.findIndex(s => s.name === item.stage);
-}
-
-function stageOf(item) {
-  return rotationOf(item).stages[stageIndex(item)] || null;
-}
-
-function isResting(item) {
-  // Storage (ceiling 0) and the hamper don't pick up passive soil.
-  const st = stageOf(item);
-  return item.stage === HAMPER || !st || st.ceiling === 0;
-}
-
-function daysSince(iso) {
-  if (!iso) return null;
-  const t = Date.parse(iso);
-  return isNaN(t) ? null : (Date.now() - t) / 86400000;
-}
-
-// Soil right now, including passive gain since the last write.
-function currentSoil(item) {
-  let s = item.soil;
-  const d = daysSince(item.updated);
-  if (!isResting(item) && d) s += d * PASSIVE_PER_DAY;
-  return Math.min(100, s);
-}
-
-// Freshness: share of the current stage's allowance still left (1 = fresh).
-function freshness(item) {
-  if (item.stage === HAMPER) return 0;
-  const st = stageOf(item);
-  if (!st) return 1 - currentSoil(item) / 100;
-  if (st.ceiling === 0) return currentSoil(item) > 0.5 ? 0 : 1;
-  return Math.max(0, 1 - currentSoil(item) / st.ceiling);
-}
-
-// What should happen next? null | { label, wash }
-function suggestion(item) {
-  if (item.stage === HAMPER) return { label: "Wash", wash: true };
-  const rot = rotationOf(item);
-  const i = stageIndex(item);
-  const st = rot.stages[i];
-  const soil = currentSoil(item);
-  if (!st || soil <= st.ceiling + 0.01) return null;
-  // Find the first later stage that can still tolerate this soil level.
-  for (let j = i + 1; j < rot.stages.length; j++) {
-    if (soil <= rot.stages[j].ceiling) return { label: "→ " + rot.stages[j].name, to: rot.stages[j].name };
-  }
-  return { label: "Wash", wash: true };
-}
-
-function nextStageName(item) {
-  if (item.stage === HAMPER) return null;
-  const rot = rotationOf(item);
-  const i = stageIndex(item);
-  return i >= 0 && i < rot.stages.length - 1 ? rot.stages[i + 1].name : HAMPER;
-}
-
-function barColor(f) {
-  if (f > 0.5) return "#30d158";
-  if (f > 0.2) return "#ffd60a";
-  return "#ff453a";
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Load
-// ─────────────────────────────────────────────────────────────────────────────
-async function load() {
-  show("loading");
-  try {
-    const [rotRows, itemRows] = await Promise.all([getValues(ROT_TAB), getValues(ITEMS_TAB)]);
-    rotations = rotRows.slice(1).filter(r => (r[0] || "").trim())
-      .map(r => ({ name: r[0].trim(), stages: parseStages(r[1]) }));
-    items = [];
-    itemRows.forEach((r, i) => {
-      if (i === 0 || !(r[0] || "").trim()) return;
-      items.push({
-        row: i + 1,
-        name: r[0].trim(),
-        rotation: (r[1] || "").trim(),
-        stage: (r[2] || "").trim(),
-        soil: Number(r[3]) || 0,
-        updated: r[4] || "",
-        lastWashed: r[5] || "",
-        log: r[6] || "",
-      });
+    const now = new Date().toISOString(), day = dayKey(Date.now());
+    const arts = SEED.map(([name, pipeline, colors]) => [newId(name), name, pipeline, colors, now]);
+    const evs = arts.map(([id, name, pipeline], i) => {
+      const stage = SEED[i][3] || "clean";
+      return [now, id, "move", stage, "", "", "", `${name}: set up in ${stageDef(PIPELINES.find(p => p.id === pipeline), stage).name}`];
     });
-    render();
-    show("main");
+    await putValues(`${ART_TAB}!A1:E${arts.length + 1}`, [ART_HEADERS, ...arts]);
+    await putValues(`${EV_TAB}!A1:H${evs.length + 1}`, [EV_HEADERS, ...evs]);
+    await load();
   } catch (e) { handleError(e); }
 }
 
 function handleError(e) {
+  console.error(e);
   if (e instanceof AuthError) {
     try { sessionStorage.removeItem("laundryToken"); } catch (_) {}
-    show("auth");
-  } else if (e instanceof MissingTabError) {
-    show("setup");
-  } else {
-    console.error(e);
-    alert("Error: " + e.message);
-    show(items.length ? "main" : "auth");
+    return show("auth");
   }
+  if (!$("main").hidden) { setSync("Couldn't reach the sheet", true); toast(`Couldn't save: ${e.message}`, false, true); }
+  else { show("auth"); $("auth").querySelector("p").textContent = `Couldn't load the sheet: ${e.message}`; }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Render
-// ─────────────────────────────────────────────────────────────────────────────
-function esc(str) {
-  return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-// A value safe to drop into an inline onclick="fn(...)" attribute.
-function jsArg(v) { return esc(JSON.stringify(v)); }
-
-function ago(iso) {
-  const d = daysSince(iso);
-  if (d == null) return "never";
-  if (d < 1 / 24) return "just now";
-  if (d < 1) return Math.round(d * 24) + "h ago";
-  return Math.round(d) + "d ago";
-}
-
-function render() {
-  const el = document.getElementById("content");
-  let html = "";
-
-  const attention = items.map(it => ({ it, s: suggestion(it) })).filter(x => x.s);
-  if (attention.length) {
-    html += `<div id="attention"><div class="title">Needs attention</div>`;
-    attention.sort((a, b) => (b.s.wash ? 1 : 0) - (a.s.wash ? 1 : 0));
-    for (const { it, s } of attention) {
-      html += `<div class="att-row" onclick="openItem(${it.row})">
-        <span>${esc(it.name)} <span style="color:#8e8e93;font-size:13px">· ${esc(it.stage)}</span></span>
-        <span class="hint ${s.wash ? "wash" : ""}">${esc(s.label)}</span></div>`;
-    }
-    html += `</div>`;
-  }
-
-  // Rotations listed in the sheet first, then any rotation names only items use.
-  const names = rotations.map(r => r.name);
-  for (const it of items) if (!names.includes(it.rotation)) names.push(it.rotation);
-
-  for (const name of names) {
-    const rot = rotationOf({ rotation: name });
-    const its = items.filter(i => i.rotation === name);
-    const stages = [...rot.stages.map(s => s.name), HAMPER];
-    // Items whose stage isn't in the rotation still need to show up somewhere.
-    for (const it of its) if (!stages.includes(it.stage)) stages.splice(stages.length - 1, 0, it.stage);
-
-    html += `<div class="rotation"><div class="rot-title">${esc(name)} · ${its.length}</div>`;
-    for (const sn of stages) {
-      const st = rot.stages.find(s => s.name === sn);
-      const here = its.filter(i => i.stage === sn).sort((a, b) => currentSoil(a) - currentSoil(b));
-      const ceil = st ? (st.ceiling === 0 ? "clean" : `≤ ${st.ceiling}`) : (sn === HAMPER ? "to wash" : "");
-      html += `<div class="stage"><div class="stage-label">${esc(sn)}<span class="ceil">${ceil}</span></div><div class="stage-items">`;
-      if (!here.length) html += `<span class="empty">—</span>`;
-      for (const it of here) html += cardHtml(it);
-      html += `</div></div>`;
-    }
-    html += `</div>`;
-  }
-
-  if (!items.length) {
-    html += `<div class="center" style="display:flex;padding-top:40px"><p>No items yet. Tap <b>+ Item</b> to add your first piece of clothing.</p></div>`;
-  }
-  el.innerHTML = html;
-}
-
-function cardHtml(it) {
-  const f = freshness(it);
-  const s = suggestion(it);
-  return `<div class="card" onclick="openItem(${it.row})">
-    <div class="name"><span>${esc(it.name)}</span>${s ? `<span class="badge ${s.wash ? "wash" : ""}">${esc(s.label)}</span>` : ""}</div>
-    <div class="bar"><div style="width:${Math.round(f * 100)}%;background:${barColor(f)}"></div></div>
-    <div class="meta"><span>soil ${Math.round(currentSoil(it))}</span><span>washed ${ago(it.lastWashed)}</span></div>
-  </div>`;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Item sheet
-// ─────────────────────────────────────────────────────────────────────────────
-let sel = { row: null, activity: null, hours: null, wash: null };
-
-function openItem(row) {
-  sel = { row, activity: null, hours: null, wash: null };
-  renderItemSheet();
-  openSheet();
-}
-
-function renderItemSheet() {
-  const it = items.find(i => i.row === sel.row);
-  if (!it) return closeSheet();
-  const rot = rotationOf(it);
-  const soil = currentSoil(it);
-  const f = freshness(it);
-  const s = suggestion(it);
-  const next = nextStageName(it);
-
-  let h = `<h3>${esc(it.name)}</h3>
-    <div class="sub">${esc(it.rotation)} · <b style="color:#f2f2f7">${esc(it.stage)}</b> · soil ${Math.round(soil)} · washed ${ago(it.lastWashed)}</div>
-    <div class="bar" style="height:8px"><div style="width:${Math.round(f * 100)}%;background:${barColor(f)}"></div></div>`;
-
-  // Quick actions
-  h += `<div class="actions">`;
-  if (s && s.to) h += `<button class="btn" onclick="moveTo(${jsArg(s.to)})">Move to ${esc(s.to)}</button>`;
-  else if (next && next !== HAMPER) h += `<button class="btn grey" onclick="moveTo(${jsArg(next)})">Advance → ${esc(next)}</button>`;
-  if (it.stage !== HAMPER) h += `<button class="btn ${s && s.wash ? "red" : "grey"}" onclick="moveTo(${jsArg(HAMPER)})">To hamper</button>`;
-  h += `</div>`;
-
-  // Wear
-  h += `<div class="section">Wore it for…</div><div class="chips">`;
-  for (const a of ACTIVITIES) {
-    h += `<button class="chip ${sel.activity === a.id ? "sel" : ""}" onclick="pickActivity('${a.id}')">${a.icon} ${a.id}<span class="rate">${a.rate}/h</span></button>`;
-  }
-  h += `</div>`;
-  if (sel.activity) {
-    h += `<div class="chips" style="margin-top:8px">`;
-    for (const d of DURATIONS) {
-      h += `<button class="chip ${sel.hours === d ? "sel" : ""}" onclick="pickHours(${d})">${fmtHours(d)}</button>`;
-    }
-    h += `</div>`;
-    const a = ACTIVITIES.find(x => x.id === sel.activity);
-    const add = a.rate * sel.hours;
-    const after = Math.min(100, soil + add);
-    const st = stageOf(it);
-    const over = st && st.ceiling > 0 && after > st.ceiling ? ` — over the ${esc(it.stage)} limit (${st.ceiling})` : "";
-    h += `<div class="preview">Soil ${Math.round(soil)} → <b>${Math.round(after)}</b> (+${round1(add)})${over}</div>
-      <div class="actions"><button class="btn" onclick="logWear()">Log wear</button></div>`;
-  }
-
-  // Wash
-  h += `<div class="section">Washed</div><div class="chips">`;
-  for (const w of WASHES) {
-    h += `<button class="chip ${sel.wash === w.id ? "sel" : ""}" onclick="pickWash('${w.id}')">${w.id}<span class="rate">${w.desc}</span></button>`;
-  }
-  h += `</div>`;
-  if (sel.wash) {
-    const w = WASHES.find(x => x.id === sel.wash);
-    const after = w.apply(soil);
-    const dest = washDestination(it, after);
-    h += `<div class="preview">Soil ${Math.round(soil)} → <b>${Math.round(after)}</b>, goes to <b>${esc(dest)}</b></div>
-      <div class="actions"><button class="btn" onclick="logWash()">Log wash</button></div>`;
-  }
-
-  // Move anywhere
-  h += `<div class="section">Move to stage</div><div class="chips">`;
-  for (const sn of [...rot.stages.map(x => x.name), HAMPER]) {
-    h += `<button class="chip ${sn === it.stage ? "sel" : ""}" onclick="moveTo(${jsArg(sn)})">${esc(sn)}</button>`;
-  }
-  h += `</div>`;
-
-  if (it.log.trim()) {
-    const lines = it.log.trim().split("\n").slice(-10).reverse().join("\n");
-    h += `<div class="section">History</div><div class="log">${esc(lines)}</div>`;
-  }
-
-  h += `<div class="actions"><button class="btn grey" onclick="closeSheet()">Close</button></div>`;
-  document.getElementById("sheet").innerHTML = h;
-}
-
-function pickActivity(id) {
-  sel.activity = sel.activity === id ? null : id;
-  sel.hours = sel.activity ? ACTIVITIES.find(a => a.id === id).hours : null;
-  renderItemSheet();
-}
-function pickHours(h) { sel.hours = h; renderItemSheet(); }
-function pickWash(id) { sel.wash = sel.wash === id ? null : id; renderItemSheet(); }
-
-function fmtHours(h) { return h < 1 ? `${Math.round(h * 60)}m` : `${h}h`; }
-function round1(n) { return Math.round(n * 10) / 10; }
-
-// After a wash: the cleanest stage that tolerates the resulting soil level
-// (a full wash lands in storage; an air-out may keep it in its current role).
-function washDestination(it, soil) {
-  const rot = rotationOf(it);
-  const st = rot.stages.find(s => soil <= s.ceiling + 0.01);
-  return st ? st.name : (rot.stages[0] ? rot.stages[0].name : HAMPER);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Writes
-// ─────────────────────────────────────────────────────────────────────────────
-let lastUndo = null;
-
-function stamp() {
-  const d = new Date();
-  const p = n => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function rowValues(it) {
-  return [it.stage, round1(it.soil), it.updated, it.lastWashed, it.log];
-}
-
-async function saveItem(it, changes, logLine, toastMsg) {
-  const before = { ...it };
-  // Bake passive soil gain into the stored value before changing anything.
-  it.soil = currentSoil(it);
-  Object.assign(it, changes);
-  it.soil = Math.max(0, Math.min(100, it.soil));
-  it.updated = new Date().toISOString();
-  it.log = (it.log.trim() ? it.log.trim() + "\n" : "") + `${stamp()} — ${logLine}`;
-  render();
-  renderItemSheet();
+// Write events to the sheet. The screen updates first; if the write fails, the change is rolled back.
+async function record(evs, msg) {
+  const rows = evs.map(e => [new Date(e.t).toISOString(), e.item, e.kind, e.stage || "", e.state || "", e.detail || e.method || "", e.day || "", e.note || ""]);
+  const added = evs.filter(e => e.kind !== "daylog");
+  const prevLogs = JSON.parse(JSON.stringify(state.dayLogs));
+  state.events.push(...added);
+  for (const e of evs) if (e.kind === "daylog") (state.dayLogs[e.day] ||= {})[e.item] = e.detail;
+  renderAll();
+  pending++; setSync("Saving…");
   try {
-    await putValues(`${ITEMS_TAB}!C${it.row}:G${it.row}`, [rowValues(it)]);
-    lastUndo = before;
-    toast(toastMsg, true);
+    lastWrite = await appendRows(EV_TAB, rows);
+    added.forEach((e, i) => e.row = lastWrite ? lastWrite.start + evs.indexOf(e) : null);
+    toast(msg, !!lastWrite);
+    setSync("Saved");
   } catch (e) {
-    Object.assign(it, before);
-    render();
-    renderItemSheet();
+    state.events = state.events.filter(x => !added.includes(x));
+    state.dayLogs = prevLogs;
+    renderAll();
     handleError(e);
-  }
-}
-
-async function logWear() {
-  const it = items.find(i => i.row === sel.row);
-  const a = ACTIVITIES.find(x => x.id === sel.activity);
-  if (!it || !a || !sel.hours) return;
-  const hours = sel.hours;
-  const soil = currentSoil(it);
-  const add = a.rate * hours;
-  const after = Math.min(100, soil + add);
-  sel.activity = sel.hours = null;
-  await saveItem(it, { soil: after },
-    `wore ${a.id} ${fmtHours(hours)} +${round1(add)} (${Math.round(soil)}→${Math.round(after)})`,
-    `${it.name}: soil ${Math.round(after)}`);
-}
-
-async function logWash() {
-  const it = items.find(i => i.row === sel.row);
-  const w = WASHES.find(x => x.id === sel.wash);
-  if (!it || !w) return;
-  const soil = currentSoil(it);
-  const after = w.apply(soil);
-  const dest = washDestination(it, after);
-  sel.wash = null;
-  const changes = { soil: after, stage: dest };
-  if (w.id === "Machine" || w.id === "Hand") changes.lastWashed = new Date().toISOString();
-  await saveItem(it, changes,
-    `washed ${w.id} (${Math.round(soil)}→${Math.round(after)}) → ${dest}`,
-    `${it.name} washed → ${dest}`);
-}
-
-async function moveTo(stage) {
-  const it = items.find(i => i.row === sel.row);
-  if (!it || it.stage === stage) return;
-  const from = it.stage;
-  // Putting something in the hamper is a judgement that it's dirty.
-  const changes = stage === HAMPER ? { stage, soil: 100 } : { stage };
-  await saveItem(it, changes, `moved ${from} → ${stage}`, `${it.name} → ${stage}`);
+  } finally { pending--; }
 }
 
 async function undo() {
-  if (!lastUndo) return;
-  const prev = lastUndo;
-  lastUndo = null;
-  const it = items.find(i => i.row === prev.row);
-  if (!it) return;
-  Object.assign(it, prev);
-  render();
-  if (sel.row === it.row && document.getElementById("sheet").classList.contains("open")) renderItemSheet();
-  hideToast();
-  try { await putValues(`${ITEMS_TAB}!C${it.row}:G${it.row}`, [rowValues(it)]); }
-  catch (e) { handleError(e); }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Add item
-// ─────────────────────────────────────────────────────────────────────────────
-function openAddItem() {
-  sel = { row: null };
-  const opts = rotations.map(r => `<option value="${esc(r.name)}">${esc(r.name)}</option>`).join("");
-  document.getElementById("sheet").innerHTML = `
-    <h3>New item</h3>
-    <label>Name<input id="new-name" placeholder="e.g. Grey shorts"></label>
-    <label>Rotation<select id="new-rot" onchange="onRotChange()">${opts}<option value="__new">New rotation…</option></select></label>
-    <div id="new-rot-fields" style="display:none">
-      <label>Rotation name<input id="new-rot-name" placeholder="e.g. Hoodies"></label>
-      <label>Stages, cleanest first (name:soil limit)<input id="new-rot-stages" value="Storage:0, Lounge:40, Outdoors:100"></label>
-    </div>
-    <label>Starting stage<select id="new-stage"></select></label>
-    <div class="actions">
-      <button class="btn grey" onclick="closeSheet()">Cancel</button>
-      <button class="btn" onclick="addItem()">Add</button>
-    </div>`;
-  if (!rotations.length) document.getElementById("new-rot").value = "__new";
-  onRotChange();
-  openSheet();
-  setTimeout(() => document.getElementById("new-name").focus(), 250);
-}
-
-function onRotChange() {
-  const v = document.getElementById("new-rot").value;
-  const isNew = v === "__new";
-  document.getElementById("new-rot-fields").style.display = isNew ? "" : "none";
-  const stages = isNew ? parseStages(document.getElementById("new-rot-stages").value)
-                       : (rotations.find(r => r.name === v) || { stages: [] }).stages;
-  document.getElementById("new-stage").innerHTML =
-    stages.map(s => `<option>${esc(s.name)}</option>`).join("") + `<option>${HAMPER}</option>`;
-  if (isNew) document.getElementById("new-rot-stages").oninput = onRotChange;
-}
-
-async function addItem() {
-  const name = document.getElementById("new-name").value.trim();
-  let rotName = document.getElementById("new-rot").value;
-  const stage = document.getElementById("new-stage").value;
-  if (!name) return alert("Give it a name.");
+  $("toast").hidden = true;
+  if (!lastWrite) return;
+  const w = lastWrite; lastWrite = null;
+  setSync("Undoing…");
   try {
-    if (rotName === "__new") {
-      rotName = document.getElementById("new-rot-name").value.trim();
-      const stagesStr = document.getElementById("new-rot-stages").value.trim();
-      if (!rotName || !parseStages(stagesStr).length) return alert("Name the rotation and list its stages.");
-      if (!rotations.some(r => r.name === rotName)) {
-        await appendValues(`${ROT_TAB}!A:B`, [[rotName, stagesStr]]);
-      }
-    }
-    // Soil to start with: the stage's ceiling midpoint is a guess; start clean unless placed in the hamper.
-    const soil = stage === HAMPER ? 100 : 0;
-    const now = new Date().toISOString();
-    await appendValues(`${ITEMS_TAB}!A:G`, [[name, rotName, stage, soil, now, "", `${stamp()} — added in ${stage}`]]);
-    closeSheet();
+    await api(":batchUpdate", { method: "POST", body: JSON.stringify({ requests: [{ deleteDimension: {
+      range: { sheetId: sheetIds[w.tab], dimension: "ROWS", startIndex: w.start - 1, endIndex: w.end } } }] }) });
     await load();
+    toast("Undone", false);
   } catch (e) { handleError(e); }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// UI helpers
-// ─────────────────────────────────────────────────────────────────────────────
-function show(id) {
-  for (const s of ["auth", "loading", "setup", "main"]) {
-    document.getElementById(s).style.display = s === id ? "flex" : "none";
+// ─── Time helpers ────────────────────────────────────────────────────────────
+function pad(n) { return String(n).padStart(2, "0"); }
+function dayKey(t) { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+function startOfDay(t) { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function nextMidnight(t) { const d = new Date(t); d.setHours(24, 0, 0, 0); return d.getTime(); }
+const dayLabel = t => new Date(t).toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric" });
+function newId(name) { return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) + "-" + Math.random().toString(36).slice(2, 6); }
+
+// ─── Freshness engine ────────────────────────────────────────────────────────
+// Nothing about freshness is stored. It's replayed from the item's events (moves, washes) and the day logs.
+const plOf = it => PIPELINES.find(p => p.id === it.pipeline);
+const stageDef = (pl, id) => pl.stages.find(s => s.id === id) || null;
+function rateOf(pl, stage, st) {
+  const s = stageDef(pl, stage);
+  if (!s) return 0;
+  if (s.states) return (s.states.find(x => x.id === st) || s.states[0]).perDay;
+  return s.perDay;
+}
+function multFor(itemId, key, logs) {
+  const v = (logs[key] || {})[itemId];
+  const i = INTENSITY.find(x => x.id === v);
+  return i ? i.mult : 1;
+}
+const clamp = s => Math.max(0, Math.min(100, s));
+
+function replay(it, T = state.now, logs = state.dayLogs) {
+  const pl = plOf(it);
+  const evs = state.events.filter(e => e.item === it.id && e.t <= T).sort((a, b) => a.t - b.t);
+  let soil = 0, stage = null, st = null, t = null, lastWash = null, since = null, lastWorn = null;
+  for (const e of [...evs, { t: T, kind: "end" }]) {
+    if (stage !== null) {
+      let a = t;
+      while (a < e.t) {
+        const m = Math.min(e.t, nextMidnight(a));
+        const r = rateOf(pl, stage, st);
+        const mult = r > 0 ? multFor(it.id, dayKey(a), logs) : 1;
+        soil = clamp(soil + r * ((m - a) / DAY) * mult);
+        if (r > 0 && mult > 0) lastWorn = m;
+        // "In use today" only lasts the day: at midnight it becomes airing out.
+        if (st === "use" && m === nextMidnight(a) && m < e.t) { st = "air"; since = m; }
+        a = m;
+      }
+    }
+    if (e.kind === "move") { if (e.stage !== stage || e.state !== st) since = e.t; stage = e.stage; st = e.state || null; }
+    if (e.kind === "wash") { soil = WASHES[e.method].apply(soil); lastWash = e.t; }
+    t = e.t;
   }
+  return { soil, stage: stage || "clean", state: st, lastWash, since, lastWorn };
 }
 
-function openSheet() {
-  document.getElementById("sheet-bg").style.display = "block";
-  requestAnimationFrame(() => document.getElementById("sheet").classList.add("open"));
+let cache = new Map();
+function info(it) { if (!cache.has(it.id)) cache.set(it.id, replay(it)); return cache.get(it.id); }
+function freshness(it) {
+  const x = info(it), s = stageDef(plOf(it), x.stage);
+  if (!s || s.ceiling === 0) return 1;
+  return Math.max(0, 1 - x.soil / s.ceiling);
+}
+function suggestion(it) {
+  const x = info(it), pl = plOf(it);
+  const i = pl.stages.findIndex(s => s.id === x.stage);
+  if (i < 0) return null;
+  if (pl.stages[i].drying) return state.now - x.since > 0.75 * DAY ? { label: "Dry → Clean" } : null;
+  if (pl.stages[i].ceiling === 0 || x.soil <= pl.stages[i].ceiling + 0.01) return null;
+  for (let j = i + 1; j < pl.stages.length; j++)
+    if (!pl.stages[j].drying && x.soil <= pl.stages[j].ceiling) return { label: "→ " + pl.stages[j].name };
+  return { label: "Wash", wash: true };
+}
+function placeName(it, stage, st) {
+  const s = stageDef(plOf(it), stage);
+  if (!s) return stage;
+  return s.name + (st && s.states ? " · " + s.states.find(x => x.id === st).name.toLowerCase() : "");
+}
+const fr = soil => 100 - soil;
+function rateLabel(r) { return r === 0 ? "" : (r > 0 ? `−${r}` : `+${-r}`) + "/day"; }
+function freshBar(it, x) {
+  const st = stageDef(plOf(it), x.stage), f = freshness(it);
+  const lim = st && st.ceiling > 0 && st.ceiling < 100 ? `<span class="lim" style="left:${fr(st.ceiling)}%" title="Move on below ${fr(st.ceiling)}"></span>` : "";
+  return `<span class="bar"><i style="width:${fr(x.soil)}%;background:${freshColor(f)}"></i>${lim}</span>`;
+}
+function stageColor(pl, stageId) {
+  if (stageId === "drying") return "var(--stage-dry)";
+  const i = pl.stages.findIndex(s => s.id === stageId), n = pl.stages.filter(s => !s.drying).length;
+  const ramp = ["--stage-0", "--stage-1", "--stage-2", "--stage-3"];
+  return `var(${ramp[n <= 1 ? 0 : Math.round(i / (n - 1) * (ramp.length - 1))]})`;
+}
+function swBg(it) { const [a, b] = it.swatch.split("/"); return b ? `linear-gradient(135deg, ${a} 50%, ${b} 50%)` : a; }
+function wornLabels(it, x) {
+  const parts = [`washed ${ago(x.lastWash)}`];
+  if (x.state === "air") parts.push(`worn ${ago(x.lastWorn)}`);
+  return parts.join(" · ");
+}
+const freshColor = f => f > 0.5 ? "var(--good)" : f > 0.2 ? "var(--warn)" : "var(--bad)";
+function todayDelta(it) { return info(it).soil - replay(it, startOfDay(state.now)).soil; }
+
+// ─── Actions ─────────────────────────────────────────────────────────────────
+function moveTo(it, stage, st) {
+  const x = info(it), s = stageDef(plOf(it), stage);
+  const st2 = s && s.states ? (st || s.states[0].id) : null;
+  if (x.stage === stage && x.state === st2) return;
+  const t = Date.now();
+  if (s.drying) {
+    return record([
+      { t, item: it.id, kind: "wash", method: "machine", note: `${it.name}: machine wash` },
+      { t, item: it.id, kind: "move", stage, state: null, note: `${it.name}: ${placeName(it, x.stage, x.state)} → Drying` },
+    ], `${it.name} washed → Drying`);
+  }
+  return record([{ t, item: it.id, kind: "move", stage, state: st2, note: `${it.name}: ${placeName(it, x.stage, x.state)} → ${placeName(it, stage, st2)}` }],
+    `${it.name} → ${placeName(it, stage, st2)}`);
 }
 
-function closeSheet() {
-  document.getElementById("sheet").classList.remove("open");
-  document.getElementById("sheet-bg").style.display = "none";
-  sel = { row: null };
+// ─── Formatting ──────────────────────────────────────────────────────────────
+const r0 = n => Math.round(n);
+const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+function ago(t) {
+  if (t == null) return "never";
+  const d = (state.now - t) / DAY;
+  if (d < 1 / 24) return "just now";
+  if (d < 1) return `${Math.round(d * 24)}h ago`;
+  return `${Math.round(d)}d ago`;
+}
+const signed = n => Math.round(n) === 0 ? "±0" : (n > 0 ? "+" : "−") + Math.abs(Math.round(n));
+
+// ─── Render ──────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+function show(id) { for (const s of ["auth", "loading", "setup", "main"]) $(s).hidden = s !== id; }
+function setSync(text, err) { const el = $("sync"); el.textContent = text; el.classList.toggle("err", !!err); }
+
+function renderAll() {
+  state.now = Date.now();
+  cache = new Map();
+  const logged = !!state.dayLogs[dayKey(state.now)];
+  $("log-day-btn").innerHTML = logged ? "Today logged ✓" : `<span class="dotnote" aria-hidden="true"></span>Log today`;
+  const dirty = state.items.filter(it => (suggestion(it) || {}).wash).length;
+  $("laundry-btn").textContent = dirty ? `Do laundry (${dirty})` : "Do laundry";
+  const list = state.items.map(it => ({ it, s: suggestion(it) })).filter(x => x.s);
+  $("attn").innerHTML = list.length ? `<span class="label">Needs attention</span>` + list.map(({ it, s }) =>
+    `<button class="attn-chip" data-open="${esc(it.id)}"><span class="sw" style="background:${swBg(it)}"></span>${esc(it.name)}<span class="tag ${s.wash ? "wash" : "move"}">${esc(s.label)}</span></button>`).join("") : "";
+  $("pipelines").innerHTML = PIPELINES.map(pl => {
+    const mine = state.items.filter(i => i.pipeline === pl.id);
+    if (!mine.length) return "";
+    return `<section class="pipeline">
+      <div class="pl-head"><h2>${esc(pl.name)}</h2><span class="kind">${esc(pl.kind)}</span><span class="count">${mine.length} items</span></div>
+      <div class="scroller">${view === "stages" ? stagesView(pl, mine) : itemsView(pl, mine)}</div>
+    </section>`;
+  }).join("") || `<p class="note">No items yet. Add one with <b>+ Item</b>.</p>`;
+  if (sheet) renderSheet();
 }
 
-let toastTimer = null;
-function toast(msg, canUndo) {
-  document.getElementById("toast-msg").textContent = msg;
-  document.getElementById("toast-undo").style.display = canUndo ? "" : "none";
-  document.getElementById("toast").style.display = "flex";
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(hideToast, 5000);
+function card(it) {
+  const x = info(it), s = suggestion(it), dt = todayDelta(it);
+  return `<div class="card" data-drag="${esc(it.id)}" data-open="${esc(it.id)}" tabindex="0" role="button" aria-label="${esc(it.name)}, freshness ${r0(fr(x.soil))}">
+    <div class="top"><span class="sw" style="background:${swBg(it)}"></span><span class="nm">${esc(it.name)}</span>${s ? `<span class="tag ${s.wash ? "wash" : "move"}">${esc(s.label)}</span>` : ""}</div>
+    ${freshBar(it, x)}
+    <div class="bot"><span>fresh <span class="fr">${r0(fr(x.soil))}</span></span><span>${Math.abs(dt) >= 0.5 ? signed(-dt) + " today" : ""}</span></div>
+    <div class="meta2">${wornLabels(it, x)}</div>
+  </div>`;
 }
-function hideToast() { document.getElementById("toast").style.display = "none"; }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Boot
-// ─────────────────────────────────────────────────────────────────────────────
-if (handleAuth()) load(); else show("auth");
+function stagesView(pl, mine) {
+  return `<div class="track">` + pl.stages.map((st, i) => {
+    const here = mine.filter(it => info(it).stage === st.id).sort((a, b) => info(a).soil - info(b).soil);
+    const lim = st.drying ? "after wash" : st.ceiling === 0 ? "100" : `≥ ${fr(st.ceiling)} · ${rateLabel(st.perDay ?? 0)}`;
+    let body;
+    if (st.states) {
+      body = `<div class="col-body">` + st.states.map(sx => {
+        const sub = here.filter(it => info(it).state === sx.id);
+        return `<div class="sub" data-drop="${pl.id}|${st.id}|${sx.id}"><div class="sub-head"><span>${esc(sx.name)}</span><small>${rateLabel(sx.perDay)}</small></div>${sub.length ? sub.map(card).join("") : `<span class="none">Drop here</span>`}</div>`;
+      }).join("") + `</div>`;
+    } else body = `<div class="col-body" data-drop="${pl.id}|${st.id}|">${here.length ? here.map(card).join("") : `<span class="none">—</span>`}</div>`;
+    return (st.drying ? `<div class="arrow wash-edge" aria-hidden="true">wash</div>` : i ? `<div class="arrow" aria-hidden="true">›</div>` : "") +
+      `<div class="col ${st.states ? "wide" : ""}" style="--c:${stageColor(pl, st.id)}">
+        <div class="col-head"><b>${esc(st.name)}</b><small>${st.states ? `≥ ${fr(st.ceiling)}` : lim}</small></div>${body}
+      </div>`;
+  }).join("") + `</div>`;
+}
+
+function itemsView(pl, mine) {
+  const cols = pl.stages, n = cols.length;
+  let g = `<div class="grid" style="grid-template-columns:minmax(170px,1.6fr) repeat(${n}, minmax(80px,1fr))">`;
+  g += `<div class="g-head first">Item</div>` + cols.map(c => `<div class="g-head${c.drying ? " after-wash" : ""}" style="--c:${stageColor(pl, c.id)}"><span>${esc(c.name)}${c.drying ? "<small>after wash</small>" : ""}</span></div>`).join("");
+  mine.forEach((it, r) => {
+    const x = info(it), s = suggestion(it);
+    const cur = cols.findIndex(c => c.id === x.stage);
+    const last = r === mine.length - 1 ? " last-row" : "";
+    g += `<div class="g-name${last}" data-open="${esc(it.id)}"><span class="sw" style="background:${swBg(it)}"></span>
+      <span class="txt"><b>${esc(it.name)}</b>${freshBar(it, x)}<span class="meta">${wornLabels(it, x)}</span></span>
+      ${s ? `<span class="tag ${s.wash ? "wash" : "move"}">${esc(s.label)}</span>` : ""}</div>`;
+    cols.forEach((c, i) => {
+      const cls = ["g-cell", i <= cur ? "past" : "", i === 0 ? "first" : "", i === n - 1 ? "last" : "", c.drying ? "after-wash" : ""].join(" ") + last;
+      const stTxt = i === cur && x.state ? (x.state === "use" ? "in use" : "airing") : i === cur && c.drying ? "drying" : "";
+      const dropState = c.states ? (i === cur && x.state ? x.state : c.states[0].id) : "";
+      g += `<div class="${cls}" style="--c:${stageColor(pl, c.id)}" data-drop="${pl.id}|${c.id}|${dropState}" data-drop-item="${esc(it.id)}">
+        ${i === cur ? `<span class="pin" data-drag="${esc(it.id)}" data-open="${esc(it.id)}" tabindex="0" role="button" aria-label="${esc(it.name)}"><span class="dot" style="background:${swBg(it)}"></span><span class="slot">${r0(fr(x.soil))}${stTxt ? " · " + stTxt : ""}</span></span>` : ""}
+      </div>`;
+    });
+  });
+  return g + `</div>`;
+}
+
+// ─── Sheets ──────────────────────────────────────────────────────────────────
+function openSheet(s) { sheet = s; $("toast").hidden = true; renderSheet(); $("scrim").hidden = false; requestAnimationFrame(() => $("sheet").classList.add("open")); }
+function closeSheet() { $("sheet").classList.remove("open"); $("scrim").hidden = true; sheet = null; }
+function renderSheet() {
+  if (sheet.kind === "item") return itemSheet();
+  if (sheet.kind === "log") return logSheet();
+  if (sheet.kind === "laundry") return laundrySheet();
+}
+
+function gauge(it) {
+  const pl = plOf(it), s = info(it).soil;
+  let lo = 0, bands = "", ticks = "";
+  for (const st of pl.stages) {
+    if (st.ceiling <= lo) continue;
+    bands += `<span style="width:${st.ceiling - lo}%;background:${stageColor(pl, st.id)}"></span>`;
+    ticks += `<span style="left:${(lo + st.ceiling) / 2}%">${esc(st.name)}</span>`;
+    lo = st.ceiling;
+  }
+  if (lo < 100) { bands += `<span style="width:${100 - lo}%;background:var(--stage-h)"></span>`; ticks += `<span style="left:${(lo + 100) / 2}%">wash</span>`; }
+  return `<div class="gauge"><div class="scale">${bands}<div class="needle" style="left:${s}%"></div></div><div class="ticks">${ticks}</div></div>`;
+}
+
+function itemSheet() {
+  const it = state.items.find(i => i.id === sheet.id);
+  if (!it) return closeSheet();
+  const x = info(it), pl = plOf(it);
+  const mine = state.events.filter(e => e.item === it.id);
+  const startT = x.lastWash ?? (mine.length ? Math.min(...mine.map(e => e.t)) : state.now);
+  const rows = [];
+  for (let d = startOfDay(state.now); d >= startOfDay(startT) && rows.length < 14; d -= DAY) {
+    const a = Math.max(d, startT), b = Math.min(nextMidnight(d), state.now);
+    if (b <= a) continue;
+    const before = replay(it, a).soil, where = replay(it, b), after = where.soil;
+    const lg = (state.dayLogs[dayKey(d)] || {})[it.id];
+    const lgName = (INTENSITY.find(i => i.id === lg) || {}).name;
+    rows.push(`<span><b>${dayLabel(d).replace(/,.*/, "")} ${new Date(d).getDate()}</b>  ${esc(placeName(it, where.stage, where.state))}  ${signed(before - after)} → ${r0(fr(after))}${lgName ? `  (${lgName.toLowerCase()})` : ""}</span>`);
+  }
+  $("sheet").innerHTML = `<div class="grab"></div>
+    <div><h3><span class="sw" style="background:${swBg(it)}"></span>${esc(it.name)}</h3>
+    <div class="subt">${esc(pl.name)} · <b>${esc(placeName(it, x.stage, x.state))}</b> since ${ago(x.since)} · freshness ${r0(fr(x.soil))} · washed ${ago(x.lastWash)}${x.lastWorn ? ` · last worn ${ago(x.lastWorn)}` : ""}</div></div>
+    ${gauge(it)}
+    <div class="label">${x.lastWash ? "Since last wash" : "Since it was added"}</div>
+    <div class="hist">${rows.join("")}</div>
+    <p class="note">To move it, drag it to another stage. Dragging it to Drying records a machine wash. Rename it in the LaundryArticles tab.</p>
+    <div class="row"><button class="btn quiet" data-close="1">Done</button></div>`;
+}
+
+function wornOn(day) {
+  const end = Math.min(nextMidnight(day), state.now);
+  return state.items.filter(it => { const x = replay(it, end); return rateOf(plOf(it), x.stage, x.state) > 0; });
+}
+function logSheet() {
+  const day = sheet.day, draft = sheet.draft;
+  const items = wornOn(day);
+  const logsWith = { ...state.dayLogs, [dayKey(day)]: draft };
+  const end = Math.min(nextMidnight(day), state.now);
+  const days = [];
+  for (let i = 0; i < 5; i++) days.push(startOfDay(state.now) - i * DAY);
+  let h = `<div class="grab"></div><div><h3>Log ${esc(dayLabel(day))}</h3>
+    <div class="subt">How hard was each item worn? Freshness is worked out from the time each one spent in its stage.</div></div>
+    <div class="chips">${days.map(d => `<button class="chip" data-logday="${d}" aria-pressed="${d === day}">${d === startOfDay(state.now) ? "Today" : dayLabel(d).split(",")[0]}${state.dayLogs[dayKey(d)] ? " ✓" : ""}</button>`).join("")}</div>`;
+  const row = (it, worn) => {
+    const x = replay(it, end);
+    const sel = draft[it.id] || "typical";
+    const before = replay(it, day, logsWith).soil, after = replay(it, end, logsWith).soil;
+    return `<div class="log-row${worn ? "" : " quiet"}">
+      <div class="who"><span class="sw" style="background:${swBg(it)}"></span><b>${esc(it.name)}</b><span>${esc(placeName(it, x.stage, x.state))}</span></div>
+      <div class="delta">${signed(before - after)} → <b>${r0(fr(after))}</b></div>
+      ${worn ? `<div class="chips">${INTENSITY.map(i => `<button class="chip" data-int="${esc(it.id)}|${i.id}" aria-pressed="${sel === i.id}">${i.name}</button>`).join("")}</div>` : ""}
+    </div>`;
+  };
+  if (!items.length) h += `<p class="note">Nothing was being worn that day.</p>`;
+  h += items.map(it => row(it, true)).join("");
+  const rest = state.items.filter(it => !items.includes(it));
+  if (rest.length) h += `<div class="divider">Not worn</div>` + rest.map(it => row(it, false)).join("");
+  h += `<div class="row"><button class="btn quiet" data-close="1">Cancel</button><button class="btn" id="save-log" ${items.length ? "" : "disabled"}>Save day</button></div>`;
+  $("sheet").innerHTML = h;
+}
+
+function laundrySheet() {
+  const pick = sheet.pick, method = sheet.method;
+  const due = it => !!(suggestion(it) || {}).wash;
+  const order = state.items.filter(it => !stageDef(plOf(it), info(it).stage).drying).sort((a, b) => due(b) - due(a) || info(b).soil - info(a).soil);
+  let h = `<div class="grab"></div><div><h3>Do laundry</h3>
+    <div class="subt">Tick what went in the wash. Washed items go to <b>Drying</b>, then drag them to Clean once they're dry.</div></div>
+    <div class="chips">${Object.entries(WASHES).map(([k, w]) => `<button class="chip" data-method="${k}" aria-pressed="${method === k}">${w.name}<small>${w.desc}</small></button>`).join("")}</div><div>`;
+  for (const it of order) {
+    const x = info(it);
+    h += `<label class="check"><input type="checkbox" data-pick="${esc(it.id)}" ${pick.includes(it.id) ? "checked" : ""}>
+      <span class="sw" style="background:${swBg(it)}"></span>
+      <span class="grow">${esc(it.name)} <span>· ${esc(placeName(it, x.stage, x.state))}</span></span>
+      <span style="font-family:var(--f-mono);font-size:12px;color:var(--muted)">fresh ${r0(fr(x.soil))}</span></label>`;
+  }
+  h += `</div><div class="row"><button class="btn quiet" data-close="1">Cancel</button><button class="btn" id="save-laundry" ${pick.length ? "" : "disabled style=\"opacity:.5\""}>Wash ${pick.length || ""} item${pick.length === 1 ? "" : "s"}</button></div>`;
+  $("sheet").innerHTML = h;
+}
+
+function openAdd() {
+  openSheet({ kind: "add" });
+  $("sheet").innerHTML = `<div class="grab"></div><h3>New item</h3>
+    <label class="field">Name<input id="new-name" placeholder="e.g. Green socks" autocomplete="off"></label>
+    <label class="field">Pipeline<select id="new-pl">${PIPELINES.map(p => `<option value="${p.id}">${esc(p.name)} · ${esc(p.kind)}</option>`).join("")}</select></label>
+    <div class="colors">
+      <label class="field">Colour<input type="color" id="new-c1" value="#6b7a88"></label>
+      <label class="field">Second colour <span><input type="checkbox" id="new-two"> two-tone</span><input type="color" id="new-c2" value="#e07b2a"></label>
+    </div>
+    <p class="note">It starts in Clean.</p>
+    <div class="row"><button class="btn quiet" data-close="1">Cancel</button><button class="btn" id="new-save">Add item</button></div>`;
+  setTimeout(() => $("new-name").focus(), 220);
+}
+async function saveNewItem() {
+  const name = $("new-name").value.trim();
+  if (!name) { $("new-name").placeholder = "Give it a name first"; return $("new-name").focus(); }
+  const pipeline = $("new-pl").value;
+  const colors = $("new-c1").value + ($("new-two").checked ? "/" + $("new-c2").value : "");
+  const id = newId(name), now = new Date().toISOString();
+  closeSheet();
+  setSync("Saving…");
+  try {
+    await appendRows(ART_TAB, [[id, name, pipeline, colors, now]]);
+    await appendRows(EV_TAB, [[now, id, "move", "clean", "", "", "", `${name}: added in Clean`]]);
+    await load();
+    toast(`Added ${name}`, false);
+  } catch (e) { handleError(e); }
+}
+
+// ─── Toast ───────────────────────────────────────────────────────────────────
+let toastT;
+function toast(msg, canUndo, err) {
+  $("toast-msg").textContent = msg;
+  $("toast-undo").hidden = !canUndo;
+  $("toast").classList.toggle("err", !!err);
+  $("toast").hidden = false;
+  clearTimeout(toastT);
+  toastT = setTimeout(() => $("toast").hidden = true, err ? 8000 : 5000);
+}
+
+// ─── Drag and drop (pointer events: mouse drags at once, touch after a short hold) ──
+let drag = null, suppressClick = false;
+const find = id => state.items.find(i => i.id === id);
+
+document.addEventListener("pointerdown", e => {
+  const el = e.target.closest("[data-drag]");
+  if (!el || e.button > 0) return;
+  drag = { el, id: el.dataset.drag, x: e.clientX, y: e.clientY, armed: false, touch: e.pointerType !== "mouse" };
+  if (drag.touch) drag.timer = setTimeout(() => drag && arm(), 230);
+});
+function arm() {
+  drag.armed = true;
+  const r = drag.el.getBoundingClientRect();
+  drag.dx = drag.x - r.left; drag.dy = drag.y - r.top;
+  const g = drag.el.cloneNode(true);
+  g.classList.add("ghost-card");
+  if (drag.el.classList.contains("card")) g.style.width = r.width + "px";
+  g.removeAttribute("data-drag"); g.removeAttribute("data-open");
+  document.body.appendChild(g);
+  drag.ghost = g;
+  drag.el.classList.add("lifted");
+  document.body.classList.add("dragging");
+  if (navigator.vibrate) try { navigator.vibrate(10); } catch (_) {}
+  placeGhost(drag.x, drag.y);
+}
+function placeGhost(x, y) { drag.ghost.style.left = (x - drag.dx) + "px"; drag.ghost.style.top = (y - drag.dy) + "px"; }
+function targetAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  const t = el && el.closest("[data-drop]");
+  if (!t) return null;
+  const it = find(drag.id);
+  if (t.dataset.drop.split("|")[0] !== it.pipeline) return null;
+  if (t.dataset.dropItem && t.dataset.dropItem !== it.id) return null;
+  return t;
+}
+document.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dist = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
+  if (!drag.armed) {
+    if (!drag.touch && dist > 5) arm();
+    else if (drag.touch && dist > 8) { clearTimeout(drag.timer); drag = null; }
+    if (!drag || !drag.armed) return;
+  }
+  placeGhost(e.clientX, e.clientY);
+  const t = targetAt(e.clientX, e.clientY);
+  if (drag.over !== t) { drag.over && drag.over.classList.remove("drop-over"); t && t.classList.add("drop-over"); drag.over = t; }
+  const sc = (document.elementFromPoint(e.clientX, e.clientY) || drag.el).closest(".scroller") || drag.el.closest(".scroller");
+  if (sc) {
+    const r = sc.getBoundingClientRect();
+    if (e.clientX > r.right - 40) sc.scrollLeft += 14; else if (e.clientX < r.left + 40) sc.scrollLeft -= 14;
+  }
+  if (e.clientY > innerHeight - 50) scrollBy(0, 14); else if (e.clientY < 50) scrollBy(0, -14);
+});
+function endDrag(drop) {
+  if (!drag) return;
+  clearTimeout(drag.timer);
+  if (drag.armed) {
+    suppressClick = true; setTimeout(() => suppressClick = false, 50);
+    drag.ghost.remove(); drag.el.classList.remove("lifted"); document.body.classList.remove("dragging");
+    drag.over && drag.over.classList.remove("drop-over");
+    const t = drop && drag.over, it = find(drag.id);
+    drag = null;
+    if (t) { const [, stage, st] = t.dataset.drop.split("|"); moveTo(it, stage, st || null); }
+  } else drag = null;
+}
+document.addEventListener("pointerup", () => endDrag(true));
+document.addEventListener("pointercancel", () => endDrag(false));
+document.addEventListener("touchmove", e => { if (drag && drag.armed) e.preventDefault(); }, { passive: false });
+document.addEventListener("contextmenu", e => { if (drag) e.preventDefault(); });
+
+// ─── Clicks ──────────────────────────────────────────────────────────────────
+document.addEventListener("click", e => {
+  if (suppressClick) { e.preventDefault(); e.stopPropagation(); return; }
+  const t = e.target.closest("button, [data-open], input[data-pick]");
+  if (!t) return;
+  const d = t.dataset;
+  if (t.id === "connect") return connectGoogle();
+  if (t.id === "create-tabs") return createTabs();
+  if (d.view) {
+    view = d.view;
+    document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === view));
+    try { localStorage.setItem("laundry-view", view); } catch (_) {}
+    return renderAll();
+  }
+  if (t.id === "refresh") { setSync("Refreshing…"); return load(); }
+  if (t.id === "log-day-btn") { const day = startOfDay(Date.now()); return openSheet({ kind: "log", day, draft: { ...(state.dayLogs[dayKey(day)] || {}) } }); }
+  if (t.id === "laundry-btn") return openSheet({ kind: "laundry", method: "machine", pick: state.items.filter(it => (suggestion(it) || {}).wash).map(i => i.id) });
+  if (t.id === "add-btn") return openAdd();
+  if (t.id === "toast-undo") return undo();
+  if (d.open && !sheet) return openSheet({ kind: "item", id: d.open });
+  if (!sheet) return;
+  if (d.close) return closeSheet();
+  if (t.id === "new-save") return saveNewItem();
+  if (d.logday) { const day = Number(d.logday); sheet = { kind: "log", day, draft: { ...(state.dayLogs[dayKey(day)] || {}) } }; return renderSheet(); }
+  if (d.int) { const [id, v] = d.int.split("|"); sheet.draft[id] = v; return renderSheet(); }
+  if (t.id === "save-log") {
+    const key = dayKey(sheet.day), draft = sheet.draft, t0 = Date.now();
+    const evs = wornOn(sheet.day).map(it => {
+      const v = draft[it.id] || "typical";
+      return { t: t0, item: it.id, kind: "daylog", detail: v, day: key, note: `${it.name}: ${key} ${INTENSITY.find(i => i.id === v).name.toLowerCase()}` };
+    });
+    closeSheet();
+    return record(evs, `${dayLabel(Date.parse(key + "T12:00:00"))} logged`);
+  }
+  if (d.method) { sheet.method = d.method; return renderSheet(); }
+  if (d.pick) { sheet.pick = t.checked ? [...sheet.pick, d.pick] : sheet.pick.filter(x => x !== d.pick); return renderSheet(); }
+  if (t.id === "save-laundry" && sheet.pick.length) {
+    const { pick, method } = sheet, t0 = Date.now();
+    closeSheet();
+    const evs = [];
+    for (const id of pick) {
+      const it = find(id), x = info(it);
+      evs.push({ t: t0, item: id, kind: "wash", method, note: `${it.name}: ${WASHES[method].name.toLowerCase()} wash` });
+      evs.push({ t: t0, item: id, kind: "move", stage: "drying", state: null, note: `${it.name}: ${placeName(it, x.stage, x.state)} → Drying` });
+    }
+    return record(evs, `Washed ${pick.length} item${pick.length === 1 ? "" : "s"} (${WASHES[method].name.toLowerCase()})`);
+  }
+});
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.open && e.target.tagName !== "BUTTON" && !sheet) { e.preventDefault(); openSheet({ kind: "item", id: e.target.dataset.open }); }
+  if (e.key === "Escape" && sheet) closeSheet();
+});
+$("scrim").addEventListener("click", closeSheet);
+
+// Keep "x ago" labels and today's changes current; pick up edits from other devices when the tab comes back.
+setInterval(() => { if (!drag && !$("main").hidden) renderAll(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("main").hidden && !pending && !drag && !sheet) load(); });
+
+try { const v = localStorage.getItem("laundry-view"); if (v === "stages" || v === "items") view = v; } catch (_) {}
+document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === view));
+if (handleAuth()) { show("loading"); load(); } else show("auth");
 </script>
 </body>
 </html>
