@@ -324,25 +324,31 @@ const EV_HEADERS  = ["Time", "Item", "Kind", "Stage", "State", "Detail", "Day", 
 // boundary into Drying.
 const DRYING = { id: "drying", name: "Drying", ceiling: 0, perDay: 0, drying: true };
 const CLEAN = { id: "clean", name: "Clean", ceiling: 0, perDay: 0 };
+// The hamper: worn out, waiting for laundry. Freshness holds; Do laundry ticks everything here.
+const HAMPER = { id: "hamper", name: "Pending wash", ceiling: 100, perDay: 0, hamper: true };
 const PIPELINES = [
   { id: "indoor", name: "Indoor", kind: "Shorts", stages: [
     CLEAN,
     { id: "sleep",    name: "Sleep",    ceiling: 25, perDay: 6 },
     { id: "lounge",   name: "Lounge",   ceiling: 50, perDay: 8 },
     { id: "exercise", name: "Exercise", ceiling: 80, perDay: 15 },
+    HAMPER,
     DRYING,
   ]},
   { id: "outdoor", name: "Outdoor", kind: "REI Sahara pants", stages: [
     CLEAN,
     { id: "light",  name: "Indoor light",   ceiling: 35, perDay: 6 },
     { id: "active", name: "Active outdoor", ceiling: 80,
-      states: [{ id: "use", name: "In use today", perDay: 30 }, { id: "air", name: "Airing out", perDay: -6 }] },
+      states: [{ id: "use", name: "Wearing", perDay: 30 }, { id: "air", name: "Airing out", perDay: -6 }] },
+    HAMPER,
     DRYING,
   ]},
   { id: "socks", name: "Socks", kind: "Pairs", stages: [
     CLEAN,
     { id: "indoor", name: "Indoor",       ceiling: 30, perDay: 15 },
-    { id: "out",    name: "Out & active", ceiling: 80, perDay: 35 },
+    { id: "out",    name: "Out & active", ceiling: 80,
+      states: [{ id: "use", name: "Wearing", perDay: 35 }, { id: "air", name: "Airing out", perDay: -8 }] },
+    HAMPER,
     DRYING,
   ]},
 ];
@@ -586,6 +592,7 @@ function suggestion(it) {
   const i = pl.stages.findIndex(s => s.id === x.stage);
   if (i < 0) return null;
   if (pl.stages[i].drying) return state.now - x.since > 0.75 * DAY ? { label: "Dry → Clean" } : null;
+  if (pl.stages[i].hamper) return { label: "Wash", wash: true };
   if (pl.stages[i].ceiling === 0 || x.soil <= pl.stages[i].ceiling + 0.01) return null;
   for (let j = i + 1; j < pl.stages.length; j++)
     if (!pl.stages[j].drying && x.soil <= pl.stages[j].ceiling) return { label: "→ " + pl.stages[j].name };
@@ -605,7 +612,9 @@ function freshBar(it, x) {
 }
 function stageColor(pl, stageId) {
   if (stageId === "drying") return "var(--stage-dry)";
-  const i = pl.stages.findIndex(s => s.id === stageId), n = pl.stages.filter(s => !s.drying).length;
+  if (stageId === "hamper") return "var(--stage-h)";
+  const wear = pl.stages.filter(s => !s.drying && !s.hamper);
+  const i = wear.findIndex(s => s.id === stageId), n = wear.length;
   const ramp = ["--stage-0", "--stage-1", "--stage-2", "--stage-3"];
   return `var(${ramp[n <= 1 ? 0 : Math.round(i / (n - 1) * (ramp.length - 1))]})`;
 }
