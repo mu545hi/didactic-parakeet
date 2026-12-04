@@ -261,7 +261,7 @@
 
 <div id="auth" class="screen-msg" hidden>
   <h1>Laundry Cycle</h1>
-  <p>Sign in with Google to load your clothes from the trip-planning sheet.</p>
+  <p>Sign in with Google to load your clothes from the LaundryCycle sheet.</p>
   <button class="btn" id="connect">Connect with Google</button>
   <a href="../index.html">← Home</a>
 </div>
@@ -270,7 +270,7 @@
 
 <div id="setup" class="screen-msg" hidden>
   <h1>Laundry Cycle</h1>
-  <p>This app keeps its data in two new tabs of your sheet: <b>LaundryArticles</b> (your clothes) and <b>LaundryEvents</b> (every move, wash and day log). They don't exist yet.</p>
+  <p>This app keeps its data in two tabs of the LaundryCycle sheet: <b>LaundryArticles</b> (your clothes) and <b>LaundryEvents</b> (every move, wash and day log). They don't exist yet.</p>
   <p>Creating them adds your 3 Sahara pants, 4 pairs of socks and 4 shorts. Gray shorts start in Sleep, Black 1 in Lounge, Black 2 in Exercise and Black 3 drying after a wash; Gray Sahara starts in Indoor light and everything else in Clean. Drag anything that's somewhere else.</p>
   <button class="btn" id="create-tabs">Create tabs</button>
   <a href="../index.html">← Home</a>
@@ -309,7 +309,8 @@
 <script>
 // ─── Config ──────────────────────────────────────────────────────────────────
 const CLIENT_ID = "849477607564-p3jib8rsfvlv2fgsif1avafrjo4qac5k.apps.googleusercontent.com";
-const SHEET_ID  = "1JuWrIRP1aLT-clyunBYi4JXGoApalDRt5SrQRXSYywg";
+// The "LaundryCycle" spreadsheet (its own file, separate from the sheet Tody and Reps use).
+const SHEET_ID  = "1189KAKZ7OjKZ8vSEBbcl4n57Apw5FrOzXEIQ4DWYNYY";
 const ART_TAB = "LaundryArticles";
 const EV_TAB  = "LaundryEvents";
 // LaundryArticles: A=ID  B=Name  C=Pipeline  D=Colors ("#a" or "#a/#b")  E=Added
