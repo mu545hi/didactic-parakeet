@@ -351,6 +351,12 @@ const PIPELINES = [
     HAMPER,
     DRYING,
   ]},
+  { id: "towels", name: "Towels", kind: "Rainleaf", stages: [
+    CLEAN,
+    { id: "use", name: "In use", ceiling: 80, perDay: 12 },
+    HAMPER,
+    DRYING,
+  ]},
 ];
 const INTENSITY = [
   { id: "none",    name: "Didn't wear", mult: 0 },
