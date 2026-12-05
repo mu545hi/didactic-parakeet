@@ -353,7 +353,8 @@ const PIPELINES = [
   ]},
   { id: "towels", name: "Towels", kind: "Rainleaf", stages: [
     CLEAN,
-    { id: "use", name: "In use", ceiling: 80, perDay: 12 },
+    { id: "use", name: "In use", ceiling: 80,
+      states: [{ id: "pri", name: "Primary", perDay: 12 }, { id: "sec", name: "Secondary", perDay: 6 }] },
     HAMPER,
     DRYING,
   ]},
@@ -728,7 +729,8 @@ function itemsView(pl, mine) {
       ${s ? `<span class="tag ${s.wash ? "wash" : "move"}">${esc(s.label)}</span>` : ""}</div>`;
     cols.forEach((c, i) => {
       const cls = ["g-cell", i <= cur ? "past" : "", i === 0 ? "first" : "", i === n - 1 ? "last" : "", c.drying ? "after-wash" : ""].join(" ") + last;
-      const stTxt = i === cur && x.state ? (x.state === "use" ? "in use" : "airing") : i === cur && c.drying ? "drying" : "";
+      const sx = i === cur && x.state && c.states ? c.states.find(v => v.id === x.state) : null;
+      const stTxt = sx ? sx.name.toLowerCase() : i === cur && c.drying ? "drying" : "";
       const dropState = c.states ? (i === cur && x.state ? x.state : c.states[0].id) : "";
       g += `<div class="${cls}" style="--c:${stageColor(pl, c.id)}" data-drop="${pl.id}|${c.id}|${dropState}" data-drop-item="${esc(it.id)}">
         ${i === cur ? `<span class="pin" data-drag="${esc(it.id)}" data-open="${esc(it.id)}" tabindex="0" role="button" aria-label="${esc(it.name)}"><span class="dot" style="background:${swBg(it)}"></span><span class="slot">${r0(fr(x.soil))}${stTxt ? " · " + stTxt : ""}</span></span>` : ""}
