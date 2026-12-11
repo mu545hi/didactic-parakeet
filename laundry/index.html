@@ -357,6 +357,13 @@ const PIPELINES = [
     HAMPER,
     DRYING,
   ]},
+  { id: "shirts", name: "Shirts", kind: "Atmos", stages: [
+    CLEAN,
+    { id: "lounge",   name: "Lounge",   ceiling: 50, perDay: 8 },
+    { id: "exercise", name: "Exercise", ceiling: 80, perDay: 15 },
+    HAMPER,
+    DRYING,
+  ]},
   { id: "towels", name: "Towels", kind: "Rainleaf", stages: [
     CLEAN,
     { id: "use", name: "In use", ceiling: 80,
