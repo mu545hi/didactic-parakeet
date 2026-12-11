@@ -203,6 +203,12 @@
   .log-row .delta { font-family: var(--f-mono); font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .log-row .delta b { color: var(--fg); }
   .log-row .chips { grid-column: 1 / -1; }
+  .sahara-box { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px 4px; background: var(--bg); display: flex; flex-direction: column; gap: 10px; }
+  .sahara-box .sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .sahara-box .sec-head b { font-size: 14.5px; }
+  .sahara-box .sec-head span { font-size: 12px; color: var(--muted); }
+  .sahara-box .q { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .chip .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
   .divider { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
   .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
   .log-row.quiet .who b { font-weight: 500; color: var(--muted); }
@@ -557,7 +563,7 @@ const clamp = s => Math.max(0, Math.min(100, s));
 
 function replay(it, T = state.now, logs = state.dayLogs) {
   const pl = plOf(it);
-  const evs = state.events.filter(e => e.item === it.id && e.t <= T).sort((a, b) => a.t - b.t);
+  const evs = state.events.concat(simEvents).filter(e => e.item === it.id && e.t <= T).sort((a, b) => a.t - b.t);
   let soil = 0, stage = null, st = null, t = null, lastWash = null, since = null, lastWorn = null;
   const applied = new Set();
   for (const e of [...evs, { t: T, kind: "end" }]) {
@@ -588,6 +594,8 @@ function replay(it, T = state.now, logs = state.dayLogs) {
 }
 
 let cache = new Map();
+let simEvents = [];   // hypothetical moves, only while the day log previews a Sahara pick
+function withSim(evs, fn) { const prev = simEvents; simEvents = evs; try { return fn(); } finally { simEvents = prev; } }
 function info(it) { if (!cache.has(it.id)) cache.set(it.id, replay(it)); return cache.get(it.id); }
 function freshness(it) {
   const x = info(it), s = stageDef(plOf(it), x.stage);
@@ -791,9 +799,49 @@ function wornOn(day) {
   const end = Math.min(nextMidnight(day), state.now);
   return state.items.filter(it => { const x = replay(it, end); return rateOf(plOf(it), x.stage, x.state) > 0; });
 }
+// ─── Saharas in the day log: which pair was worn out, and how hard ───
+const SAHARA_PL = "outdoor";
+const saharas = () => state.items.filter(it => it.pipeline === SAHARA_PL);
+// The pair the history says was in Active · Wearing that day, if any.
+function saharaDefault(day) {
+  const end = Math.min(nextMidnight(day), state.now);
+  const it = saharas().find(it => { const x = replay(it, end); return x.stage === "active" && x.state === "use"; });
+  return it ? it.id : null;
+}
+// A different pick becomes a move into Wearing at the start of that day (at midnight it airs out).
+function saharaMoves(day, pick) {
+  const def = saharaDefault(day);
+  if (pick === undefined || pick === def) return [];
+  const evs = [];
+  // Today, the pair you didn't wear after all goes to airing out now (on past days it already has, at midnight).
+  if (def && day === startOfDay(state.now)) {
+    const d = find(def);
+    evs.push({ t: state.now, item: def, kind: "move", stage: "active", state: "air", note: `${d.name}: Active outdoor · wearing → airing out (not worn today)` });
+  }
+  if (pick) {
+    const it = find(pick), x = replay(it, day);
+    evs.push({ t: day, item: pick, kind: "move", stage: "active", state: "use",
+      note: `${it.name}: ${placeName(it, x.stage, x.state)} → Active outdoor · wearing (logged for ${dayKey(day)})` });
+  }
+  return evs;
+}
+function saharaSection(day, row) {
+  const list = saharas();
+  if (!list.length) return "";
+  const def = saharaDefault(day), pick = sheet.pick === undefined ? def : sheet.pick;
+  let h = `<div class="sahara-box"><div class="sec-head"><b>Saharas</b><span>Which pair did you wear out?</span></div>
+    <div class="chips">${list.map(it => `<button class="chip" data-sahara="${esc(it.id)}" aria-pressed="${pick === it.id}"><span class="sw" style="background:${swBg(it)}"></span>${esc(it.name.replace(/ Sahara$/, ""))}</button>`).join("")}
+      <button class="chip" data-sahara="" aria-pressed="${pick === null}">None</button></div>`;
+  const first = pick ? [find(pick)] : [];
+  h += [...first, ...list.filter(it => it.id !== pick)].map(it => row(it, it.id === pick ? "pick" : null)).join("");
+  return h + `</div>`;
+}
 function logSheet() {
   const day = sheet.day, draft = sheet.draft;
-  const items = wornOn(day);
+  return withSim(saharaMoves(day, sheet.pick), () => logSheetBody(day, draft));
+}
+function logSheetBody(day, draft) {
+  const items = wornOn(day).filter(it => it.pipeline !== SAHARA_PL);
   const logsWith = { ...state.dayLogs, [dayKey(day)]: draft };
   const end = Math.min(nextMidnight(day), state.now);
   const days = [];
@@ -802,6 +850,9 @@ function logSheet() {
     <div class="subt">How hard was each item worn? Freshness is worked out from the time each one spent in its stage. To set a change yourself, type it in the box, for an unworn item too.</div></div>
     <div class="chips">${days.map(d => `<button class="chip" data-logday="${d}" aria-pressed="${d === day}">${d === startOfDay(state.now) ? "Today" : dayLabel(d).split(",")[0]}${state.dayLogs[dayKey(d)] ? " ✓" : ""}</button>`).join("")}</div>`;
   const row = (it, worn) => {
+    // In the Sahara section: "pick" is the pair worn out (soiling level only); others show chips if worn in their own stage.
+    const pick = worn === "pick";
+    if (worn === null) worn = rateOf(plOf(it), replay(it, end).stage, replay(it, end).state) > 0;
     const x = replay(it, end);
     const v = draft[it.id], ov = isOverride(v);
     const sel = ov ? null : (v || "typical");
@@ -813,12 +864,14 @@ function logSheet() {
         <input class="delta-in${ov ? " ov" : ""}" type="number" step="1" id="ov-${esc(it.id)}" data-ov="${esc(it.id)}" value="${change}" aria-label="Freshness change for ${esc(it.name)}"> → <b>${r0(fr(after))}</b>
         ${ov ? `<button class="linkish" data-clear="${esc(it.id)}">reset</button>` : ""}
       </div>
-      ${worn ? `<div class="chips">${INTENSITY.map(i => `<button class="chip" data-int="${esc(it.id)}|${i.id}" aria-pressed="${sel === i.id}">${i.name}</button>`).join("")}</div>` : ""}
+      ${pick ? `<div class="q" style="grid-column:1/-1">How soiled did it get?</div>` : ""}
+      ${worn ? `<div class="chips">${INTENSITY.filter(i => !pick || i.id !== "none").map(i => `<button class="chip" data-int="${esc(it.id)}|${i.id}" aria-pressed="${sel === i.id}">${i.name}</button>`).join("")}</div>` : ""}
     </div>`;
   };
-  if (!items.length) h += `<p class="note">Nothing was being worn that day.</p>`;
+  h += saharaSection(day, row);
+  if (!items.length) h += `<p class="note">Nothing else was being worn that day.</p>`;
   h += items.map(it => row(it, true)).join("");
-  const rest = state.items.filter(it => !items.includes(it));
+  const rest = state.items.filter(it => !items.includes(it) && it.pipeline !== SAHARA_PL);
   if (rest.length) h += `<div class="divider">Not worn</div>` + rest.map(it => row(it, false)).join("");
   h += `<div class="row"><button class="btn quiet" data-close="1">Cancel</button><button class="btn" id="save-log">Save day</button></div>`;
   $("sheet").innerHTML = h;
@@ -976,12 +1029,21 @@ document.addEventListener("click", e => {
   if (d.close) return closeSheet();
   if (t.id === "new-save") return saveNewItem();
   if (d.logday) { const day = Number(d.logday); sheet = { kind: "log", day, draft: { ...(state.dayLogs[dayKey(day)] || {}) } }; return renderSheet(); }
+  if (d.sahara !== undefined) {
+    const def = saharaDefault(sheet.day), next = d.sahara || null, dr = sheet.draft;
+    sheet.pick = next;
+    if (def && next !== def && !isOverride(dr[def])) dr[def] = "none";     // the pair you didn't wear after all
+    if (def && next === def && dr[def] === "none") delete dr[def];
+    if (next && dr[next] === "none") delete dr[next];
+    return renderSheet();
+  }
   if (d.int) { const [id, v] = d.int.split("|"); sheet.draft[id] = v; return renderSheet(); }
   if (d.clear) { delete sheet.draft[d.clear]; return renderSheet(); }
   if (t.id === "save-log") {
     const key = dayKey(sheet.day), draft = sheet.draft, t0 = Date.now();
-    const worn = wornOn(sheet.day), saved = state.dayLogs[key] || {};
-    const evs = [];
+    const moves = saharaMoves(sheet.day, sheet.pick);
+    const worn = withSim(moves, () => wornOn(sheet.day)), saved = state.dayLogs[key] || {};
+    const evs = [...moves];
     for (const it of state.items) {
       let v = draft[it.id];
       if (v === undefined && worn.includes(it)) v = "typical";
